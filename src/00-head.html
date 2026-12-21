@@ -8,14 +8,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800;900&family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
-  }
-}
-</script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 :root{
@@ -395,4 +387,19 @@ details[open] summary{margin-bottom:8px}
   </div>
 </div>
 
-<script type="module">
+<script>
+/* Watchdog: works even if the main game script fails to parse or run */
+(function(){
+  function show(msg){
+    if (window.__gameReady) return;
+    var m=document.getElementById('error-msg'), b=document.getElementById('error-banner'), bt=document.getElementById('boot');
+    if (m) m.textContent=msg; if (b) b.style.display='flex'; if (bt) bt.classList.add('hide');
+  }
+  window.__zrShowFatal=show;
+  window.addEventListener('error',function(e){ show('Помилка: '+(e && e.message ? e.message : 'невідома помилка скрипта')); });
+  window.addEventListener('unhandledrejection',function(e){ var r=e && e.reason; show('Помилка: '+(r && r.message ? r.message : String(r))); });
+  setTimeout(function(){
+    if (!window.__gameReady && !window.__zrBooting) show('Гра не завантажилась за 20 с. Перевірте, що браузер підтримує WebGL2, і відкрийте файл у Chrome, Safari або Firefox.');
+  },20000);
+})();
+</script>

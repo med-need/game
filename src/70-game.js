@@ -650,6 +650,7 @@ function animateBody(now) {
 //  BOOT
 // =====================================================================
 async function boot() {
+  window.__zrBooting = true;
   const tick = () => new Promise(r => setTimeout(r, 0));
   try {
     bootProgress(0.1, 'Завантаження шрифтів…');
