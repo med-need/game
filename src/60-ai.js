@@ -1,0 +1,210 @@
+// =====================================================================
+//  AI: racing line + speed profile + utility brain + lane-scoring avoidance
+// =====================================================================
+const RL = { off: new Float32Array(TRACK_SAMPLES), curv: new Float32Array(TRACK_SAMPLES), vmax: new Float32Array(TRACK_SAMPLES) };
+(function computeRacingLine() {
+  const N = TRACK_SAMPLES, lim = HALF_ROAD - 2.8, off = RL.off;
+  const px = new Float32Array(N), pz = new Float32Array(N);
+  const upd = () => { for (let i = 0; i < N; i++) { px[i] = trackPoints[i].x + trackRights[i].x * off[i]; pz[i] = trackPoints[i].z + trackRights[i].z * off[i]; } };
+  for (let it = 0; it < 500; it++) {
+    upd();
+    for (let i = 0; i < N; i++) {
+      const a = idxWrap(i - 4), b = idxWrap(i + 4);
+      const mx = (px[a] + px[b]) * 0.5, mz = (pz[a] + pz[b]) * 0.5;
+      const t = (mx - trackPoints[i].x) * trackRights[i].x + (mz - trackPoints[i].z) * trackRights[i].z;
+      off[i] = clamp(lerp(off[i], t, 0.45), -lim, lim);
+    }
+  }
+  // light smoothing
+  for (let k = 0; k < 6; k++) { const c = Float32Array.from(off); for (let i = 0; i < N; i++) off[i] = (c[idxWrap(i - 1)] + c[i] * 2 + c[idxWrap(i + 1)]) / 4; }
+  upd();
+  const aLat = 12.5, aBrake = 13.5;
+  for (let i = 0; i < N; i++) {
+    const a = idxWrap(i - 5), b = idxWrap(i + 5);
+    const ax = px[a] - px[i], az = pz[a] - pz[i], bx = px[b] - px[i], bz = pz[b] - pz[i];
+    const cross = Math.abs(ax * bz - az * bx), la = Math.hypot(ax, az), lb = Math.hypot(bx, bz), lc = Math.hypot(px[b] - px[a], pz[b] - pz[a]);
+    const k = 2 * cross / Math.max(1e-6, la * lb * lc);
+    RL.curv[i] = k;
+    const ice = iceAt(i, off[i]) ? 0.55 : 1;
+    RL.vmax[i] = Math.min(58, Math.sqrt(aLat * ice / Math.max(k, 1e-4)));
+  }
+  for (let pass = 0; pass < 2; pass++) for (let i = N - 1; i >= 0; i--) {
+    const nx = RL.vmax[idxWrap(i + 1)];
+    RL.vmax[i] = Math.min(RL.vmax[i], Math.sqrt(nx * nx + 2 * aBrake * SAMPLE_LEN));
+  }
+})();
+
+const GOAL_ICON = { race: '🏁', attack: '⚔️', survive: '🔧', chip: '🪙', ramp: '🚀', defend: '🛡', recover: '↩' };
+const _aiv = new THREE.Vector3();
+
+class BotBrain {
+  constructor(car, prof) { this.car = car; this.prof = prof; this.reset(); }
+  reset() {
+    this.goal = 'race'; this.target = null; this.goalScore = 0;
+    this.plannedLane = this.car.lateral || 0; this.chosenLane = this.plannedLane;
+    this.thinkTimer = Math.random() * 0.2; this.stuckTimer = 0; this.reverseTimer = 0; this.grudge = {};
+    this.wobblePhase = Math.random() * 10; this.mistakeTimer = 4 + Math.random() * 8; this.mistake = 0;
+    this.takeRamp = null;
+  }
+  onHit(attacker, dmg) { this.grudge[attacker.id] = (this.grudge[attacker.id] || 0) + dmg * this.prof.grudge; }
+  dsTo(idx) { return idxDelta(this.car.trackIdx, idx) * SAMPLE_LEN; }
+
+  think() {
+    const car = this.car, P = this.prof, dc = DIFFICULTY[SETTINGS.difficulty];
+    let best = 'race', bestU = 1.0, bestT = null;
+    const cur = (g, t) => (g === this.goal && t === this.target) ? 0.18 : 0;
+    // survival
+    if (car.hp < 42) {
+      let nb = null, nd = 1e9;
+      for (const b of bonuses) { if (!b.active || (b.def.type !== 'repair' && b.def.type !== 'armor')) continue; const ds = this.dsTo(b.trackIdx); if (ds > 4 && ds < 170 && ds < nd) { nd = ds; nb = b; } }
+      if (nb) { const u = 1.25 + (42 - car.hp) / 42 * 1.6 + cur('survive', nb); if (u > bestU) { bestU = u; best = 'survive'; bestT = nb; } }
+    }
+    // attack
+    const leaderPts = Math.max(...allRacers.map(r => r.totalPoints));
+    for (const o of allRacers) {
+      if (o === car || !o.alive || o.finished) continue;
+      const ds = this.dsTo(o.trackIdx); if (ds < -8 || ds > 48) continue;
+      let sc = P.agg * dc.aggMul * (P.style === 'берсерк' || P.style === 'мисливець' ? 1.2 : 1);
+      sc *= 1 + (o.hp < 45 ? 0.8 : 0) + (car.ramTimer > 0 ? 0.9 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.12 : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
+      sc *= 1 - Math.max(0, ds) / 60;
+      if (car.hp < 35 && car.armorTimer <= 0) sc *= 0.4;
+      if (o.armorTimer > 0) sc *= 0.35;
+      sc += cur('attack', o);
+      if (sc > 0.6 && sc > bestU) { bestU = sc; best = 'attack'; bestT = o; }
+    }
+    // defend (blockers)
+    if (P.style === 'блокувальник') {
+      for (const o of allRacers) { if (o === car || !o.alive) continue; const ds = this.dsTo(o.trackIdx); if (ds > -14 && ds < -2.5 && o.speed > car.speed - 2) { const u = 0.95 + cur('defend', o); if (u > bestU) { bestU = u; best = 'defend'; bestT = o; } } }
+    }
+    // ramps
+    if (car.speed > 18) for (const r of RAMPS) {
+      const ds = this.dsTo(r.trackIdx); if (ds < 22 || ds > 95) continue;
+      const mega = chips.find(c => c.isMega && c.rampRef === r && c.active);
+      const u = P.rampBias * 1.05 + (mega ? 0.3 : 0) + cur('ramp', r);
+      if (u > bestU) { bestU = u; best = 'ramp'; bestT = r; }
+    }
+    // chips
+    let nc = null, ncd = 1e9;
+    for (const c of chips) { if (!c.active || c.isMega || c.vy) continue; const ds = this.dsTo(c.trackIdx); if (ds > 6 && ds < 75 && ds < ncd) { ncd = ds; nc = c; } }
+    if (nc) { const u = P.chipBias * 0.95 * (1 - Math.abs(nc.lat - this.plannedLane) / 22) + cur('chip', nc); if (u > bestU) { bestU = u; best = 'chip'; bestT = nc; } }
+    this.goal = best; this.target = bestT; this.goalScore = bestU;
+    this.takeRamp = best === 'ramp' ? bestT : (this.takeRamp && this.dsTo(this.takeRamp.trackIdx) > -8 && this.dsTo(this.takeRamp.trackIdx) < 40 ? this.takeRamp : null);
+  }
+
+  drive(dt) {
+    const car = this.car, P = this.prof, dc = DIFFICULTY[SETTINGS.difficulty];
+    this.thinkTimer -= dt;
+    if (this.thinkTimer <= 0) { this.thinkTimer = 0.18 + dc.reaction * 0.6 + Math.random() * 0.08; this.think(); }
+    const v = car.speed;
+    const look = Math.round(clamp(7 + v * 0.42, 8, 28) / SAMPLE_LEN);
+    const lookIdx = idxWrap(car.trackIdx + look);
+    let desired = RL.off[lookIdx];
+    let attackTarget = null;
+
+    // ---- goal → desired lane ----
+    const t = this.target;
+    if (this.goal === 'survive' || this.goal === 'chip') {
+      const ds = this.dsTo(t.trackIdx); const w = smoothstep(80, 25, ds); desired = lerp(desired, t.lat, w);
+      if (!t.active) this.thinkTimer = 0;
+    } else if (this.goal === 'attack' && t && t.alive) {
+      attackTarget = t;
+      const ds = this.dsTo(t.trackIdx);
+      const lead = clamp(ds / Math.max(8, v - t.speed + 8), 0, 1.2);
+      const predLat = t.lateral + (t.vel.x * trackRights[t.trackIdx].x + t.vel.z * trackRights[t.trackIdx].z) * lead;
+      desired = ds < 4 ? predLat + Math.sign(predLat - car.lateral) * 1.2 : predLat;
+    } else if (this.goal === 'defend' && t) {
+      desired = lerp(RL.off[lookIdx], t.lateral, 0.75);
+    }
+    if (this.takeRamp) { const ds = this.dsTo(this.takeRamp.trackIdx); if (ds < 75 && ds > -6) desired = this.takeRamp.lat; }
+
+    // ---- lane scoring: obstacle avoidance & overtaking ----
+    const lim = HALF_ROAD - 2.4;
+    let bestL = desired, bestC = 1e9;
+    for (let L = -lim; L <= lim + 0.01; L += 0.8) {
+      let c = (L - desired) * (L - desired) * 0.09 + (L - this.chosenLane) * (L - this.chosenLane) * 0.03;
+      for (const o of allRacers) {
+        if (o === car || o === attackTarget) continue;
+        const ds = this.dsTo(o.trackIdx); if (ds < -2 || ds > 48) continue;
+        const closing = v - (o.alive ? o.speed : 0);
+        if (o.alive && closing < -1 && ds > 6) continue;
+        const ol = o.lateral, margin = car.halfW + o.halfW + (o.alive ? 1.3 : 2.4);
+        const dl = Math.abs(L - ol);
+        if (dl < margin) c += (o.alive ? 40 : 160) * (1 - Math.max(0, ds) / 50) * (1 - dl / margin * 0.6);
+      }
+      for (const r of RAMPS) {
+        if (r === this.takeRamp) continue;
+        const ds = this.dsTo(r.trackIdx); if (ds < -r.len * 0.6 - 3 || ds > 55) continue;
+        const margin = r.wid * 0.5 + car.halfW + 1.2;
+        if (Math.abs(L - r.lat) < margin) c += 220 * (1 - Math.max(0, ds) / 60);
+      }
+      if (P.skill > 0.93) for (const ip of ICE_PATCHES) {
+        const ds = this.dsTo(ip.ic); if (ds < -ip.ri * SAMPLE_LEN || ds > 50) continue;
+        if (Math.abs(L - ip.lc) < ip.rl * 0.9) c += 4.5;
+      }
+      if (c < bestC) { bestC = c; bestL = L; }
+    }
+    this.chosenLane = bestL;
+    const laneRate = 7 * dt;
+    this.plannedLane += clamp(this.chosenLane - this.plannedLane, -laneRate, laneRate);
+
+    // ---- speed target ----
+    let vt = Infinity;
+    const brakeLook = Math.round(clamp(v * 1.4, 10, 80) / SAMPLE_LEN);
+    for (let k = 0; k <= brakeLook; k += 2) vt = Math.min(vt, RL.vmax[idxWrap(car.trackIdx + k)] + k * SAMPLE_LEN * 0.18);
+    vt *= dc.pace * P.skill * (car.cls.top / 44.5) ** 0.5;
+    vt *= 1 - Math.min(0.25, Math.abs(this.plannedLane - RL.off[lookIdx]) * 0.012);
+    if (attackTarget && this.dsTo(attackTarget.trackIdx) < 18) vt *= 1.08;
+    if (this.takeRamp) { const ds = this.dsTo(this.takeRamp.trackIdx); if (ds > 0 && ds < 60) vt = Math.max(vt, 30); }
+    // rubber band relative to the player (only easy/normal)
+    if (dc.rubber > 0 && player.alive) {
+      const gap = (player.totalProgress - car.totalProgress) * TRACK_LENGTH;
+      vt *= 1 + clamp(gap / 150, -1, 1) * dc.rubber;
+    }
+    if (this.mistake > 0) { this.mistake -= dt; vt *= 1.12; }
+    else { this.mistakeTimer -= dt; if (this.mistakeTimer <= 0) { this.mistakeTimer = 6 + Math.random() * 14 / dc.pace; if (Math.random() < (1 - P.skill) * 4 + dc.reaction) this.mistake = 0.8; } }
+
+    // ---- steering: pure pursuit on the planned lane ----
+    const p = trackPoints[lookIdx], r = trackRights[lookIdx];
+    const tx = p.x + r.x * this.plannedLane - car.pos.x, tz = p.z + r.z * this.plannedLane - car.pos.z;
+    const F = car._F, S = car._S;
+    const alpha = Math.atan2(tx * S.x + tz * S.z, tx * F.x + tz * F.z);
+    const Ld = Math.max(6, Math.hypot(tx, tz)), wb = 2.64 * car.cls.scale;
+    const delta = Math.atan(2 * wb * Math.sin(alpha) / Ld);
+    const maxLock = maxSteerLock(car);
+    let steer = delta / maxLock;
+    const yawRate = car.ang.dot(car._U);
+    steer -= yawRate * 0.08;
+    this.wobblePhase += dt * 1.7;
+    steer += Math.sin(this.wobblePhase) * (1 - P.skill) * 0.6;
+    steer = clamp(steer, -1, 1);
+
+    // ---- throttle / brake ----
+    let throttle = 0, brake = 0, turbo = false, handbrake = false;
+    if (v < vt - 0.5) throttle = 1; else if (v > vt + 1.5) brake = clamp((v - vt) / 7, 0.2, 1);
+    else throttle = 0.4;
+    const rearSlip = (car.wheelState[2].slip + car.wheelState[3].slip) * 0.5;
+    if (rearSlip > 0.65 && throttle > 0) throttle = 0.55;
+    if (Math.abs(alpha) > 1.2 && v > 12) { throttle = 0; brake = 0.6; }
+
+    // turbo decisions
+    if (car.turbo > 35 && throttle > 0.9) {
+      const ahead = RL.vmax[idxWrap(car.trackIdx + Math.round(60 / SAMPLE_LEN))];
+      if (ahead > v + 8 && Math.abs(alpha) < 0.15 && car.turbo > 55) turbo = true;
+      if (attackTarget && this.dsTo(attackTarget.trackIdx) < 20 && this.dsTo(attackTarget.trackIdx) > 2) turbo = true;
+      if (this.takeRamp && this.dsTo(this.takeRamp.trackIdx) < 45 && v < 33) turbo = true;
+    }
+
+    // ---- stuck / wrong way recovery ----
+    const along = F.x * car.trackTx + F.z * car.trackTz;
+    if (this.reverseTimer > 0) {
+      this.reverseTimer -= dt;
+      return { throttle: 0, brake: 1, steer: -Math.sign(alpha || 1), handbrake: false, turbo: false };
+    }
+    if (STATE.phase === 'racing' && v < 2.5 && (throttle > 0 || along < 0)) {
+      this.stuckTimer += dt;
+      if (this.stuckTimer > 1.3) { this.stuckTimer = 0; this.reverseTimer = 1.1; this.stuckCount = (this.stuckCount || 0) + 1; if (this.stuckCount > 3) { this.stuckCount = 0; car.recover(false); } }
+    } else { this.stuckTimer = Math.max(0, this.stuckTimer - dt); if (v > 8) this.stuckCount = 0; }
+    if (along < -0.2 && v < 10) { steer = alpha > 0 ? 1 : -1; throttle = 0.7; }
+    return { throttle, brake, steer, handbrake, turbo };
+  }
+}

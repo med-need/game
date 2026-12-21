@@ -1,0 +1,687 @@
+// =====================================================================
+//  CHIPS & BONUSES
+// =====================================================================
+const chips = [], bonuses = [];
+const chipGeo = (() => { const g = new THREE.CylinderGeometry(0.9, 0.9, 0.22, 24); g.rotateX(Math.PI / 2); return g; })();
+const chipGoldMat = new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0xffa800, emissiveIntensity: 0.9, roughness: 0.22, metalness: 0.85 });
+const chipMegaMat = new THREE.MeshStandardMaterial({ color: 0xff8a3d, emissive: 0xff5a00, emissiveIntensity: 1.6, roughness: 0.2, metalness: 0.85 });
+const _gC = { h: 0, surf: 0, rampIdx: -1, lateral: 0, s: 0, idx: 0 };
+
+function spawnChip(x, y, z, points, trackIdx, lat, dropped, respawnable, rampRef) {
+  const isMega = points >= PTS.mega;
+  const mesh = new THREE.Mesh(chipGeo, isMega ? chipMegaMat : chipGoldMat);
+  if (isMega) mesh.scale.setScalar(1.4);
+  mesh.position.set(x, y, z); mesh.castShadow = true; scene.add(mesh);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: isMega ? 0xff7a2a : 0xffc940, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.scale.setScalar(isMega ? 5 : 3.2); mesh.add(glow);
+  const q = queryTrack(x, z, trackIdx, _tqT);
+  chips.push({ mesh, x, y, z, baseY: y, points, trackIdx: q.idx, lat: q.lateral, isMega, rampRef,
+    vx: dropped ? (Math.random() - 0.5) * 10 : 0, vy: dropped ? 6.5 : 0, vz: dropped ? (Math.random() - 0.5) * 10 : 0,
+    active: true, respawnTimer: 0, respawnable: !!respawnable, bob: Math.random() * 6.28 });
+}
+const BONUS_DEFS = [
+  { type: 'armor', name: 'БРОНЯ', color: 0x38bdf8, icon: '🛡️' },
+  { type: 'repair', name: 'РЕМОНТ', color: 0x22c55e, icon: '🔧' },
+  { type: 'turbo', name: 'ТУРБО', color: 0xff8a3d, icon: '⚡' },
+  { type: 'ram', name: 'ТАРАН', color: 0xef4444, icon: '💥' }
+];
+function initTrackPickups() {
+  while (chips.length) scene.remove(chips.pop().mesh);
+  while (bonuses.length) scene.remove(bonuses.pop().grp);
+  RAMPS.forEach(r => {
+    // mega chip floats where a good jump peaks: beyond the lip
+    const fwdX = Math.sin(r.yaw), fwdZ = Math.cos(r.yaw);
+    const d = r.len * 0.5 + 9;
+    spawnChip(r.x + fwdX * d, r.y + r.h + 2.4, r.z + fwdZ * d, PTS.mega, r.trackIdx, r.lat, false, true, r);
+  });
+  for (let i = 0; i < 11; i++) {
+    const idx = (i * 44 + 18) % TRACK_SAMPLES;
+    if (RAMPS.some(r => Math.abs(idxDelta(r.trackIdx, idx)) < 14)) continue;
+    const lat = ((i % 3) - 1) * 5.5, p = trackPoints[idx], r = trackRights[idx];
+    spawnChip(p.x + r.x * lat, p.y + 1.15, p.z + r.z * lat, PTS.chip, idx, lat, false, true);
+  }
+  for (let i = 0; i < 8; i++) {
+    const idx = (i * 60 + 44) % TRACK_SAMPLES, lat = i % 2 === 0 ? -5.2 : 5.2;
+    const p = trackPoints[idx], r = trackRights[idx], def = BONUS_DEFS[i % 4];
+    const x = p.x + r.x * lat, z = p.z + r.z * lat;
+    const grp = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.05, 0), new THREE.MeshStandardMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 1.4, roughness: 0.15, metalness: 0.3, flatShading: true }));
+    core.castShadow = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.09, 8, 32), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending }));
+    ring.rotation.x = Math.PI / 2;
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: def.color, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })); glow.scale.setScalar(5);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.4, 6, 16, 1, true), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    beam.position.y = 1.6;
+    grp.add(core, ring, glow, beam); grp.position.set(x, p.y + 1.4, z); scene.add(grp);
+    bonuses.push({ grp, core, ring, def, x, y: p.y + 1.4, z, trackIdx: idx, lat, active: true, respawnTimer: 0, bob: Math.random() * 6.28 });
+  }
+}
+function updatePickups(dt) {
+  for (let i = chips.length - 1; i >= 0; i--) {
+    const c = chips[i];
+    if (!c.active) { if (c.respawnable) { c.respawnTimer -= dt; if (c.respawnTimer <= 0) { c.active = true; c.mesh.visible = true; } } continue; }
+    c.bob += dt * 3.5;
+    if (c.vy || c.vx || c.vz) {
+      c.vy -= GRAVITY * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
+      const g = groundAt(c.x, c.z, c.trackIdx, _gC); c.trackIdx = g.idx; c.lat = g.lateral;
+      if (c.y < g.h + 1.1) { c.y = g.h + 1.1; c.vy = 0; c.vx *= 0.5; c.vz *= 0.5; if (Math.abs(c.vx) < 0.2) { c.vx = 0; c.vz = 0; } }
+    }
+    c.mesh.position.set(c.x, c.y + Math.sin(c.bob) * 0.22, c.z); c.mesh.rotation.y += dt * 2.8;
+    for (const r of allRacers) {
+      if (!r.alive) continue;
+      const dx = r.pos.x - c.x, dz = r.pos.z - c.z;
+      if (dx * dx + dz * dz < 2.7 * 2.7 && Math.abs(r.pos.y - c.y) < 2.3) {
+        r.ptsChips += c.points;
+        if (r.isPlayer) { audio.playChip(c.isMega); spawnDamagePopup(r.pos.x, r.pos.y + 2.4, r.pos.z, `+${c.points}`, c.isMega ? '#ff8a3d' : '#facc15'); }
+        for (let k = 0; k < 8; k++) fxAdd.spawn(c.x, c.y, c.z, (Math.random() - 0.5) * 6, Math.random() * 5, (Math.random() - 0.5) * 6, 2.5, 1.8, 0.4, 0.4, 6, 0.3, 0, 1, 1);
+        if (c.respawnable) { c.active = false; c.mesh.visible = false; c.respawnTimer = 16; } else { scene.remove(c.mesh); chips.splice(i, 1); }
+        break;
+      }
+    }
+  }
+  for (const b of bonuses) {
+    if (!b.active) { b.respawnTimer -= dt; if (b.respawnTimer <= 0) { b.active = true; b.grp.visible = true; } continue; }
+    b.bob += dt * 3; b.grp.position.y = b.y + Math.sin(b.bob) * 0.3; b.core.rotation.y += dt * 2.2; b.ring.rotation.z += dt * 1.2;
+    for (const r of allRacers) {
+      if (!r.alive) continue;
+      const dx = r.pos.x - b.x, dz = r.pos.z - b.z;
+      if (dx * dx + dz * dz < 9 && Math.abs(r.pos.y - b.y) < 3) {
+        const t = b.def.type;
+        if (t === 'armor') r.armorTimer = 10; else if (t === 'repair') { r.hp = Math.min(100, r.hp + 40); r.restoreParts(); r.model.paint.roughness = 0.32 + (1 - r.hp / 100) * 0.45; }
+        else if (t === 'turbo') r.turbo = 100; else if (t === 'ram') r.ramTimer = 9;
+        if (r.isPlayer) { audio.playBonus(); showToast(`${b.def.icon} ${b.def.name}!`, 'good'); }
+        addKillfeed(`${b.def.icon} ${r.profile.name} підібрав ${b.def.name}`, 'bonus');
+        spawnShockwave(b.x, b.y - 1, b.z, b.def.color, 4);
+        b.active = false; b.grp.visible = false; b.respawnTimer = 14; break;
+      }
+    }
+  }
+}
+
+// =====================================================================
+//  RACERS
+// =====================================================================
+let allRacers = [];
+let player = null;
+function buildRacers() {
+  for (const r of allRacers) { scene.remove(r.model.root); scene.remove(r.model.shadowMesh); scene.remove(r.model.scorchMesh); if (r.tagEl) r.tagEl.remove(); }
+  const col = PLAYER_COLORS[SETTINGS.color] || PLAYER_COLORS[0];
+  const pProf = { name: 'ВИ', primary: col.p, accent: col.a, hex: '#ff6b2c' };
+  allRacers = [new Racer(0, true, pProf, CAR_CLASSES[SETTINGS.carClass])];
+  BOT_PROFILES.forEach((bp, i) => {
+    const r = new Racer(i + 1, false, bp, CAR_CLASSES[bp.cls]);
+    r.brain = new BotBrain(r, bp); allRacers.push(r);
+  });
+  player = allRacers[0];
+  for (const r of allRacers) r.setLights(currentTod.night);
+}
+function rebuildPlayer() {
+  const old = allRacers[0];
+  scene.remove(old.model.root); scene.remove(old.model.shadowMesh); scene.remove(old.model.scorchMesh);
+  const col = PLAYER_COLORS[SETTINGS.color] || PLAYER_COLORS[0];
+  player = allRacers[0] = new Racer(0, true, { name: 'ВИ', primary: col.p, accent: col.a, hex: '#ff6b2c' }, CAR_CLASSES[SETTINGS.carClass]);
+  player.setLights(currentTod.night);
+}
+
+// =====================================================================
+//  CAR ↔ CAR COLLISIONS (OBB SAT + impulses + zonal asymmetric damage)
+// =====================================================================
+const _n = new THREE.Vector3(), _cp = new THREE.Vector3(), _jv = new THREE.Vector3(), _va = new THREE.Vector3(), _vb = new THREE.Vector3(), _tmpc = new THREE.Vector3();
+function obbAxes(c) { const fx = c._F.x, fz = c._F.z, fl = Math.hypot(fx, fz) || 1; return [fx / fl, fz / fl, -fz / fl, fx / fl]; } // [fwd x,z, side x,z]
+function contactPoint(a, b, out) {
+  // average of a's corners inside b and b's corners inside a
+  let n = 0; out.set(0, 0, 0);
+  const test = (p, q) => {
+    const [qfx, qfz, qsx, qsz] = obbAxes(q);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      p.localToWorld(sx * p.halfW, 0, sz * p.halfL, _tmpc);
+      const dx = _tmpc.x - q.pos.x, dz = _tmpc.z - q.pos.z;
+      if (Math.abs(dx * qfx + dz * qfz) <= q.halfL + 0.05 && Math.abs(dx * qsx + dz * qsz) <= q.halfW + 0.05) { out.add(_tmpc); n++; }
+    }
+  };
+  test(a, b); test(b, a);
+  if (n) out.divideScalar(n); else out.addVectors(a.pos, b.pos).multiplyScalar(0.5);
+  out.y = (a.pos.y + b.pos.y) * 0.5;
+  return out;
+}
+function resolveCollisions() {
+  const n = allRacers.length;
+  for (let i = 0; i < n; i++) {
+    const a = allRacers[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = allRacers[j];
+      const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d2 = dx * dx + dz * dz;
+      if (d2 > 30) continue;
+      const dy = a.pos.y - b.pos.y;
+      // air slam: landing on top of a rival
+      if (Math.abs(dy) > 0.9 && Math.abs(dy) < 2.8 && d2 < 10) {
+        const top = dy > 0 ? a : b, bot = dy > 0 ? b : a;
+        if (top.vel.y < -2 && bot.alive && top.alive && top.airSlamCooldown <= 0) {
+          top.vel.y = 8.5; top.airSlamCooldown = 1.0; top.ptsChips += PTS.airSlam;
+          bot.vel.y -= 2; bot.applyDamage('left', 45, top, bot.pos);
+          emitExplosion(bot.pos.x, bot.pos.y + 0.5, bot.pos.z);
+          audio.playCrash(1, camera.position.distanceTo(bot.pos) - 40); STATE.shake = Math.max(STATE.shake, (top.isPlayer || bot.isPlayer) ? 1.3 : 0.4);
+          spawnDamagePopup(bot.pos.x, bot.pos.y + 2.6, bot.pos.z, '☄️ УДАР ЗВЕРХУ!', '#ff8a3d');
+          addKillfeed(`☄️ ${top.profile.name} розчавив ${bot.profile.name} зверху! (+${PTS.airSlam})`, 'gold');
+          continue;
+        }
+      }
+      if (Math.abs(dy) > 1.5) continue;
+      const A = obbAxes(a), B = obbAxes(b);
+      const axes = [[A[0], A[1]], [A[2], A[3]], [B[0], B[1]], [B[2], B[3]]];
+      let minO = Infinity, nx = 0, nz = 0, sep = false;
+      for (const [ax, az] of axes) {
+        const pa = Math.abs(A[0] * ax + A[1] * az) * a.halfL + Math.abs(A[2] * ax + A[3] * az) * a.halfW;
+        const pb = Math.abs(B[0] * ax + B[1] * az) * b.halfL + Math.abs(B[2] * ax + B[3] * az) * b.halfW;
+        const dist = dx * ax + dz * az, o = pa + pb - Math.abs(dist);
+        if (o <= 0) { sep = true; break; }
+        if (o < minO) { minO = o; const sg = dist >= 0 ? 1 : -1; nx = ax * sg; nz = az * sg; }
+      }
+      if (sep) continue;
+      // positional correction
+      const imA = a.invMass, imB = b.invMass, ims = imA + imB;
+      const corr = (minO + 0.005) / ims;
+      a.pos.x -= nx * corr * imA; a.pos.z -= nz * corr * imA; b.pos.x += nx * corr * imB; b.pos.z += nz * corr * imB;
+      // impulse
+      contactPoint(a, b, _cp); _n.set(nx, 0, nz);
+      a.pointVelocity(_cp, _va); b.pointVelocity(_cp, _vb);
+      const rvx = _vb.x - _va.x, rvz = _vb.z - _va.z;
+      const vn = rvx * nx + rvz * nz;
+      if (vn >= 0) continue;
+      const zoneA = a.zoneOfWorldPoint(_cp), zoneB = b.zoneOfWorldPoint(_cp);
+      const isASide = zoneA === 'left' || zoneA === 'right', isBSide = zoneB === 'left' || zoneB === 'right';
+      const dl = Math.sqrt(d2) || 1, ux = dx / dl, uz = dz / dl;
+      const aRam = a.alive && zoneA === 'front' && (A[0] * ux + A[1] * uz) > 0.45 && (a.vel.x * ux + a.vel.z * uz) > 3.5;
+      const bRam = b.alive && zoneB === 'front' && -(B[0] * ux + B[1] * uz) > 0.45 && -(b.vel.x * ux + b.vel.z * uz) > 3.5;
+      const sideRamA = aRam && isBSide, sideRamB = bRam && isASide;
+      const e = sideRamA || sideRamB ? 0.12 : 0.25;
+      const k = a.invMassAt(_cp, _n) + b.invMassAt(_cp, _n);
+      const jn = -(1 + e) * vn / k;
+      const aRec = sideRamA ? 0.35 : sideRamB ? 1.5 : 1.0, bRec = sideRamB ? 0.35 : sideRamA ? 1.5 : 1.0;
+      const ramA = a.ramTimer > 0 && zoneA === 'front' ? 1.45 : 1, ramB = b.ramTimer > 0 && zoneB === 'front' ? 1.45 : 1;
+      _jv.set(-nx * jn * aRec * ramB, 0, -nz * jn * aRec * ramB); a.applyImpulse(_cp, _jv);
+      _jv.set(nx * jn * bRec * ramA, 0, nz * jn * bRec * ramA); b.applyImpulse(_cp, _jv);
+      // tangential friction
+      const tvx = rvx - vn * nx, tvz = rvz - vn * nz, tl = Math.hypot(tvx, tvz);
+      if (tl > 0.1) { const jt = Math.min(jn * 0.3, tl / k); _jv.set(tvx / tl * jt, 0, tvz / tl * jt); a.applyImpulse(_cp, _jv); _jv.multiplyScalar(-1); b.applyImpulse(_cp, _jv); }
+      if (sideRamA) b.ang.y += (Math.random() < 0.5 ? -1 : 1) * 0.8 + Math.sign(b.ang.y) * 0.6;
+      if (sideRamB) a.ang.y += (Math.random() < 0.5 ? -1 : 1) * 0.8 + Math.sign(a.ang.y) * 0.6;
+
+      const impact = -vn;
+      if (impact > 2.5) {
+        const nk = Math.min(1, impact / 22);
+        emitSparks(_cp.x, _cp.y + 0.2, _cp.z, Math.round(5 + nk * 16), 12);
+        const dcam = Math.min(camera.position.distanceTo(a.pos), camera.position.distanceTo(b.pos));
+        if (a.isPlayer || b.isPlayer) { STATE.shake = Math.max(STATE.shake, Math.min(1.0, nk * 0.9)); audio.playCrash(nk, 0); }
+        else audio.playCrash(nk * 0.7, Math.max(0, dcam - 30));
+        if (impact > 4.0) {
+          const base = Math.min(30, (impact - 3.2) * 1.25);
+          let dA = 0, dB = 0, msg = '';
+          if (sideRamA) { dB = base * 1.8; dA = base * 0.06; msg = 'ТАРАН У БІК!'; if (b.alive) a.ptsChips += Math.min(60, Math.round(25 + dB)); }
+          else if (sideRamB) { dA = base * 1.8; dB = base * 0.06; msg = 'ТАРАН У БІК!'; if (a.alive) b.ptsChips += Math.min(60, Math.round(25 + dA)); }
+          else if (aRam && zoneB === 'rear') { dB = base * 1.35; dA = base * 0.12; msg = 'В ЗАД!'; if (b.alive) a.ptsChips += 25; }
+          else if (bRam && zoneA === 'rear') { dA = base * 1.35; dB = base * 0.12; msg = 'В ЗАД!'; if (a.alive) b.ptsChips += 25; }
+          else if (zoneA === 'front' && zoneB === 'front') {
+            const sA = a.speed * a.mass * (a.turboActive ? 1.25 : 1) * (a.ramTimer > 0 ? 1.5 : 1), sB = b.speed * b.mass * (b.turboActive ? 1.25 : 1) * (b.ramTimer > 0 ? 1.5 : 1);
+            if (sA > sB * 1.15) { dB = base * 1.35; dA = base * 0.35; } else if (sB > sA * 1.15) { dA = base * 1.35; dB = base * 0.35; } else { dA = dB = base * 0.8; }
+            msg = 'ЛОБОВИЙ!';
+          } else { dA = dB = base * 0.25; }
+          if (a.ramTimer > 0 && zoneA === 'front') { dB *= 2; dA = 0; }
+          if (b.ramTimer > 0 && zoneB === 'front') { dA *= 2; dB = 0; }
+          if (b.alive && dB > 1) { const d = b.applyDamage(zoneB, dB, a.alive ? a : null, _cp); if (a.isPlayer && d >= 8) spawnDamagePopup(b.pos.x, b.pos.y + 2.3, b.pos.z, `${msg ? msg + ' ' : ''}-${Math.round(d)}`, '#facc15'); }
+          if (a.alive && dA > 1) { const d = a.applyDamage(zoneA, dA, b.alive ? b : null, _cp); if (b.isPlayer && d >= 8) spawnDamagePopup(a.pos.x, a.pos.y + 2.3, a.pos.z, `${msg ? msg + ' ' : ''}-${Math.round(d)}`, '#facc15'); }
+        }
+      }
+    }
+  }
+}
+
+// =====================================================================
+//  HUD
+// =====================================================================
+const mmCanvas = $('minimap-canvas'), mmCtx = mmCanvas.getContext('2d');
+const mmBounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+trackPoints.forEach(p => { mmBounds.minX = Math.min(mmBounds.minX, p.x); mmBounds.maxX = Math.max(mmBounds.maxX, p.x); mmBounds.minZ = Math.min(mmBounds.minZ, p.z); mmBounds.maxZ = Math.max(mmBounds.maxZ, p.z); });
+const mmScale = Math.min(220 / (mmBounds.maxX - mmBounds.minX), 220 / (mmBounds.maxZ - mmBounds.minZ));
+const mmOX = (300 - (mmBounds.maxX - mmBounds.minX) * mmScale) / 2, mmOZ = (300 - (mmBounds.maxZ - mmBounds.minZ) * mmScale) / 2;
+const mmX = (x) => mmOX + (x - mmBounds.minX) * mmScale, mmY = (z) => mmOZ + (z - mmBounds.minZ) * mmScale;
+const mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = 300;
+{
+  const c = mmBase.getContext('2d');
+  const path = () => { c.beginPath(); for (let i = 0; i <= TRACK_SAMPLES; i += 3) { const p = trackPoints[i % TRACK_SAMPLES]; i ? c.lineTo(mmX(p.x), mmY(p.z)) : c.moveTo(mmX(p.x), mmY(p.z)); } c.closePath(); };
+  path(); c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = 16; c.lineJoin = 'round'; c.stroke();
+  path(); c.strokeStyle = 'rgba(226,240,255,0.85)'; c.lineWidth = 10; c.stroke();
+  ICE_PATCHES.forEach(ip => { const p = trackPoints[ip.ic]; c.fillStyle = 'rgba(56,189,248,0.8)'; c.beginPath(); c.arc(mmX(p.x), mmY(p.z), 4, 0, 6.28); c.fill(); });
+  RAMPS.forEach(r => { c.fillStyle = '#facc15'; c.fillRect(mmX(r.x) - 3, mmY(r.z) - 3, 6, 6); });
+  const p0 = trackPoints[0], r0 = trackRights[0];
+  c.strokeStyle = '#111827'; c.lineWidth = 4; c.beginPath(); c.moveTo(mmX(p0.x - r0.x * 8), mmY(p0.z - r0.z * 8)); c.lineTo(mmX(p0.x + r0.x * 8), mmY(p0.z + r0.z * 8)); c.stroke();
+}
+function drawMinimap() {
+  mmCtx.clearRect(0, 0, 300, 300); mmCtx.drawImage(mmBase, 0, 0);
+  for (const b of bonuses) { if (!b.active) continue; mmCtx.fillStyle = '#' + b.def.color.toString(16).padStart(6, '0'); mmCtx.beginPath(); mmCtx.arc(mmX(b.x), mmY(b.z), 4, 0, 6.28); mmCtx.fill(); }
+  for (let i = 1; i < allRacers.length; i++) {
+    const r = allRacers[i], x = mmX(r.pos.x), y = mmY(r.pos.z);
+    if (!r.alive) { mmCtx.strokeStyle = '#ef4444'; mmCtx.lineWidth = 3; mmCtx.beginPath(); mmCtx.moveTo(x - 5, y - 5); mmCtx.lineTo(x + 5, y + 5); mmCtx.moveTo(x + 5, y - 5); mmCtx.lineTo(x - 5, y + 5); mmCtx.stroke(); }
+    else { mmCtx.beginPath(); mmCtx.arc(x, y, 6, 0, 6.28); mmCtx.fillStyle = r.profile.hex; mmCtx.fill(); mmCtx.strokeStyle = '#0b1220'; mmCtx.lineWidth = 2; mmCtx.stroke(); }
+  }
+  if (player.alive) {
+    mmCtx.save(); mmCtx.translate(mmX(player.pos.x), mmY(player.pos.z)); mmCtx.rotate(Math.PI - player.yaw);
+    mmCtx.beginPath(); mmCtx.moveTo(0, -10); mmCtx.lineTo(7, 7); mmCtx.lineTo(0, 3); mmCtx.lineTo(-7, 7); mmCtx.closePath();
+    mmCtx.fillStyle = '#ff6b2c'; mmCtx.fill(); mmCtx.strokeStyle = '#fff'; mmCtx.lineWidth = 2; mmCtx.stroke(); mmCtx.restore();
+  }
+}
+const el = {};
+['hud-lap', 'hud-pos', 'hud-alive', 'hud-points', 'hud-lb', 'hud-hp', 'turbo-bar-fill', 'speed-value', 'rpm-arc', 'active-bonuses', 'hud-time', 'hud-laptime', 'hud-best', 'gear', 'wrong-way'].forEach(id => el[id] = $(id));
+const schZones = { front: $('sch-z-front'), rear: $('sch-z-rear'), left: $('sch-z-left'), right: $('sch-z-right') };
+const schWheels = { fl: $('sch-w-fl'), fr: $('sch-w-fr'), rl: $('sch-w-rl'), rr: $('sch-w-rr') };
+const zoneColor = (v) => v > 60 ? '#22c55e' : v > 30 ? '#f59e0b' : '#ef4444';
+let hudCache = {};
+function setText(e, key, v) { if (hudCache[key] !== v) { hudCache[key] = v; e.innerHTML = v; } }
+function raceOrder() { return allRacers.slice().sort((a, b) => (a.alive !== b.alive) ? (a.alive ? -1 : 1) : (a.finished !== b.finished ? (a.finished ? -1 : 1) : (a.finished ? a.finishRank - b.finishRank : b.totalProgress - a.totalProgress))); }
+function updateHUD() {
+  const order = raceOrder(), alive = allRacers.filter(r => r.alive).length, pos = order.indexOf(player) + 1;
+  setText(el['hud-lap'], 'lap', `${Math.min(SETTINGS.laps, player.lap)}<span>/${SETTINGS.laps}</span>`);
+  setText(el['hud-pos'], 'pos', `${pos}<span>/6</span>`);
+  setText(el['hud-alive'], 'alive', `${alive}<span>/6</span>`);
+  setText(el['hud-points'], 'pts', String(player.totalPoints));
+  const hp = Math.ceil(player.hp);
+  setText(el['hud-hp'], 'hp', `HP ${hp}%`); el['hud-hp'].style.color = zoneColor(hp);
+  el['turbo-bar-fill'].style.width = `${Math.round(player.turbo)}%`;
+  const kmh = Math.round(player.speed * 3.6);
+  setText(el['speed-value'], 'spd', String(kmh));
+  el['rpm-arc'].setAttribute('stroke-dasharray', `${Math.min(292, Math.round(kmh / 180 * 292))} 390`);
+  el['rpm-arc'].setAttribute('stroke', player.turboActive ? '#ff8a3d' : '#7dd3fc');
+  setText(el['gear'], 'gear', player.gear || 'N');
+  if (STATE.phase !== 'countdown' && STATE.elapsed > 1.2) $('countdown').style.display = 'none';
+  if (STATE.frame % 6 === 0) {
+    setText(el['hud-time'], 'time', fmtTime(STATE.elapsed) === '—' ? '0:00.0' : fmtTime(STATE.elapsed));
+    setText(el['hud-laptime'], 'lt', fmtTime(STATE.elapsed - player.lapStart) === '—' ? '0:00.0' : fmtTime(STATE.elapsed - player.lapStart));
+    setText(el['hud-best'], 'best', fmtTime(player.bestLap));
+    for (const z in schZones) schZones[z].setAttribute('fill', zoneColor(player.zones[z]));
+    for (const k in schWheels) schWheels[k].setAttribute('fill', player.model.wheels[k].attached ? '#4ade80' : '#334155');
+    let bh = '';
+    if (player.armorTimer > 0) bh += `<div class="bonus-pill" style="border-color:#38bdf8">🛡️ БРОНЯ ${player.armorTimer.toFixed(1)}с</div>`;
+    if (player.ramTimer > 0) bh += `<div class="bonus-pill" style="border-color:#ef4444">💥 ТАРАН ${player.ramTimer.toFixed(1)}с</div>`;
+    setText(el['active-bonuses'], 'bon', bh);
+    el['wrong-way'].style.display = (player.wrongWayTimer > 1.5 && player.alive && STATE.phase === 'racing') ? 'block' : 'none';
+  }
+  if (STATE.frame % 5 === 0) drawMinimap();
+  if (STATE.frame % 12 === 0) {
+    const pts = allRacers.slice().sort((a, b) => b.totalPoints - a.totalPoints);
+    setText(el['hud-lb'], 'lb', pts.map((r, i) => `<div class="lb ${r.isPlayer ? 'me' : ''} ${r.alive ? '' : 'dead'}"><div class="lb-top"><span>${i + 1}. ${r.alive ? '' : '🔥'}${r.profile.name}</span><span class="lb-pts">${r.totalPoints}</span></div><div class="lb-hp"><i style="width:${r.hp}%;background:${zoneColor(r.hp)}"></i></div></div>`).join(''));
+  }
+}
+const dmgPopups = [];
+const popupsLayer = $('popups-layer'), hitFlashEl = $('hit-flash');
+let hitFlashTimer = null, hurtPulse = 0;
+function triggerHitFlash(shield) {
+  hitFlashEl.className = shield ? 'shield' : ''; hitFlashEl.style.opacity = '1'; if (!shield) hurtPulse = 1;
+  clearTimeout(hitFlashTimer); hitFlashTimer = setTimeout(() => hitFlashEl.style.opacity = '0', 150);
+}
+function spawnDamagePopup(x, y, z, text, color) {
+  if (dmgPopups.length > 14) { dmgPopups[0].el.remove(); dmgPopups.shift(); }
+  const d = document.createElement('div'); d.className = 'dmg-popup'; d.style.color = color || '#facc15'; d.textContent = text;
+  popupsLayer.appendChild(d); dmgPopups.push({ el: d, x, y, z, life: 0, maxLife: 1.1 });
+}
+const _proj = new THREE.Vector3();
+function updatePopupsAndTags(dt) {
+  const w = window.innerWidth, h = window.innerHeight;
+  for (let i = 1; i < allRacers.length; i++) {
+    const r = allRacers[i];
+    if (!r.alive || (STATE.phase !== 'racing' && STATE.phase !== 'countdown')) { r.tagEl.style.display = 'none'; continue; }
+    _proj.copy(r.model.root.position); _proj.y += 2.4; _proj.project(camera);
+    if (_proj.z > 1 || Math.abs(_proj.x) > 1.05 || Math.abs(_proj.y) > 1.05) { r.tagEl.style.display = 'none'; continue; }
+    r.tagEl.style.display = 'flex';
+    r.tagEl.style.transform = `translate3d(${((_proj.x * 0.5 + 0.5) * w - 40) | 0}px,${((-_proj.y * 0.5 + 0.5) * h - 30) | 0}px,0)`;
+    if (STATE.frame % 6 === 0) { r.tagHp.style.width = `${Math.max(0, r.hp)}%`; r.tagHp.style.background = zoneColor(r.hp); r.tagGoal.textContent = r.brain ? GOAL_ICON[r.brain.goal] || '' : ''; }
+  }
+  for (let i = dmgPopups.length - 1; i >= 0; i--) {
+    const p = dmgPopups[i]; p.life += dt;
+    if (p.life >= p.maxLife) { p.el.remove(); dmgPopups.splice(i, 1); continue; }
+    p.y += 2.2 * dt; _proj.set(p.x, p.y, p.z).project(camera);
+    if (_proj.z > 1) { p.el.style.opacity = '0'; continue; }
+    const sc = p.life < 0.12 ? 0.6 + p.life / 0.12 * 0.6 : 1.2 - Math.min(0.2, (p.life - 0.12));
+    p.el.style.transform = `translate3d(${((_proj.x * 0.5 + 0.5) * w - 50) | 0}px,${((-_proj.y * 0.5 + 0.5) * h) | 0}px,0) scale(${sc.toFixed(2)})`;
+    p.el.style.opacity = String(1 - Math.max(0, p.life - 0.6) / (p.maxLife - 0.6));
+  }
+}
+function addKillfeed(text, cls) {
+  const kf = $('killfeed'), d = document.createElement('div'); d.className = 'kf ' + (cls || ''); d.textContent = text;
+  kf.prepend(d); while (kf.children.length > 5) kf.lastChild.remove();
+  setTimeout(() => d.remove(), 5500);
+}
+let toastTimer = null;
+function showToast(msg, cls) {
+  const t = $('hud-toast'); t.textContent = msg; t.className = 'show ' + (cls || '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+// =====================================================================
+//  MENU
+// =====================================================================
+function buildMenu() {
+  const cc = $('car-cards');
+  cc.innerHTML = CAR_CLASSES.map((c, i) => `<button class="car-card" data-i="${i}"><b>${c.name}</b><small>${c.desc}</small>${Object.entries(c.stats).map(([k, v]) => `<div class="sbar"><span>${k}</span><i style="--v:${v}%"></i></div>`).join('')}</button>`).join('');
+  cc.querySelectorAll('.car-card').forEach(b => b.addEventListener('click', () => { SETTINGS.carClass = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
+  const sw = $('swatches');
+  sw.innerHTML = PLAYER_COLORS.map((c, i) => `<button class="sw" data-i="${i}" style="background:linear-gradient(135deg,#${new THREE.Color(c.p).getHexString()} 55%,#${new THREE.Color(c.a).getHexString()} 55%)"></button>`).join('');
+  sw.querySelectorAll('.sw').forEach(b => b.addEventListener('click', () => { SETTINGS.color = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
+  document.querySelectorAll('.seg').forEach(seg => {
+    const key = seg.dataset.opt;
+    seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      let v = b.dataset.v; if (key === 'laps' || key === 'camera') v = +v;
+      SETTINGS[key] = v; saveSettings(); syncMenu();
+      if (key === 'tod') applyTimeOfDay(v);
+      if (key === 'quality') { CONFIG.autoLevel = 0; applyQualitySettings(); setNightProps(currentTod.night); }
+      if (key === 'camera') setCamera(v);
+    }));
+  });
+  syncMenu();
+}
+function syncMenu() {
+  document.querySelectorAll('.car-card').forEach(b => b.classList.toggle('on', +b.dataset.i === SETTINGS.carClass));
+  document.querySelectorAll('.sw').forEach(b => b.classList.toggle('on', +b.dataset.i === SETTINGS.color));
+  document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(SETTINGS[seg.dataset.opt]) === b.dataset.v)));
+  $('btn-sound').textContent = SETTINGS.sound ? '🔊' : '🔇';
+}
+function showMenu() {
+  STATE.phase = 'menu';
+  $('menu').style.display = 'flex'; $('hud').style.display = 'none'; $('finish-modal').style.display = 'none'; $('pause-modal').style.display = 'none';
+  $('touch-controls').style.display = 'none';
+  clearRaceVisuals();
+  for (const r of allRacers) r.reset();
+  syncMenu();
+}
+
+// =====================================================================
+//  GAME FLOW
+// =====================================================================
+function clearRaceVisuals() {
+  clearDebris(); resetFireLights(); clearSkids(); fxAdd.clear(); fxAlpha.clear();
+  $('killfeed').innerHTML = ''; dmgPopups.forEach(p => p.el.remove()); dmgPopups.length = 0;
+}
+function startRace() {
+  audio.init(); audio.resume();
+  if (allRacers[0].cls !== CAR_CLASSES[SETTINGS.carClass]) rebuildPlayer();
+  clearRaceVisuals(); initTrackPickups();
+  ['menu', 'finish-modal', 'pause-modal', 'spectate-bar'].forEach(id => $(id).style.display = 'none');
+  $('hud').style.display = 'block';
+  $('touch-controls').style.display = CONFIG.isTouch ? 'block' : 'none';
+  for (const r of allRacers) { r.reset(); if (r.isPlayer) r.brain = null; r.setLights(currentTod.night); }
+  Object.assign(STATE, { phase: 'countdown', countdown: 3.4, elapsed: 0, shake: 0, leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0, accumulator: 0 });
+  hudCache = {};
+  $('countdown').style.display = 'flex'; lastBeep = 4;
+}
+let lastBeep = 4;
+function updateCountdown(dt) {
+  STATE.countdown -= dt;
+  const n = Math.ceil(STATE.countdown - 0.4);
+  const lights = $('cd-lights').children;
+  if (n !== lastBeep && n >= 0) {
+    lastBeep = n;
+    if (n > 0) { audio.playBeep(false); $('cd-num').textContent = String(n); $('cd-lights').classList.remove('go'); for (let i = 0; i < 3; i++) lights[i].classList.toggle('on', i < 4 - n); }
+    else { audio.playBeep(true); $('cd-num').textContent = 'СТАРТ!'; $('cd-lights').classList.add('go'); }
+  }
+  if (STATE.countdown <= 0.4 && STATE.phase === 'countdown') { STATE.phase = 'racing'; for (const r of allRacers) r.lapStart = 0; }
+}
+function endRace(reason) {
+  if (STATE.phase === 'finished') return;
+  STATE.phase = 'finished';
+  $('spectate-bar').style.display = 'none'; $('touch-controls').style.display = 'none';
+  // remaining alive racers get finish points by current order
+  allRacers.filter(r => r.alive && !r.finished).sort((a, b) => b.totalProgress - a.totalProgress).forEach(r => {
+    STATE.finishCounter++; r.finishRank = STATE.finishCounter; r.ptsFinish += FINISH_POINTS[Math.min(5, STATE.finishCounter - 1)]; r.ptsSurvival += PTS.survive; r.finished = true;
+  });
+  // player autopilot after the finish
+  if (player.alive) player.brain = new BotBrain(player, { agg: 0, skill: 0.95, rampBias: 0, chipBias: 0, grudge: 0, style: 'гонщик' });
+  const sorted = allRacers.slice().sort((a, b) => b.totalPoints - a.totalPoints);
+  const won = sorted[0] === player;
+  $('finish-badge').textContent = won ? 'ЧЕМПІОН КРИЖАНОГО КІЛЬЦЯ' : 'ЗАЇЗД ЗАВЕРШЕНО';
+  $('finish-badge').style.background = won ? 'var(--gold)' : 'var(--ice)';
+  $('finish-title').textContent = won ? 'ПЕРЕМОГА ЗА ОЧКАМИ! 🏆' : `${sorted.indexOf(player) + 1}-Е МІСЦЕ ЗА ОЧКАМИ`;
+  $('finish-reason').textContent = reason;
+  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><span style="color:${r.profile.hex}">●</span> ${r.alive ? '' : '🔥 '}${r.profile.name}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsSurvival}</td><td>${fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
+  setTimeout(() => { if (STATE.phase === 'finished') $('finish-modal').style.display = 'flex'; }, 1400);
+  try { const best = +localStorage.getItem('zr3d2-best') || 0; if (player.totalPoints > best) localStorage.setItem('zr3d2-best', String(player.totalPoints)); } catch (e) {}
+}
+function togglePause() {
+  if (STATE.phase === 'racing' || STATE.phase === 'countdown') { STATE.prevPhase = STATE.phase; STATE.phase = 'paused'; $('pause-modal').style.display = 'flex'; syncMenu(); }
+  else if (STATE.phase === 'paused') { STATE.phase = STATE.prevPhase; $('pause-modal').style.display = 'none'; lastTime = performance.now(); }
+}
+function setCamera(i) { SETTINGS.camera = i; saveSettings(); const p = CAMERA_PRESETS[i]; $('camera-label').textContent = p.name; camera.fov = p.fov; camera.updateProjectionMatrix(); }
+function cycleCamera() { setCamera((SETTINGS.camera + 1) % CAMERA_PRESETS.length); showToast('КАМЕРА: ' + CAMERA_PRESETS[SETTINGS.camera].name.toUpperCase(), ''); }
+function toggleSound() { SETTINGS.sound = !SETTINGS.sound; saveSettings(); audio.setMuted(!SETTINGS.sound); syncMenu(); }
+
+// =====================================================================
+//  INPUT (keyboard, touch, gamepad)
+// =====================================================================
+window.addEventListener('keydown', (e) => {
+  const k = e.code;
+  if (STATE.phase === 'menu' && k === 'Enter') { e.preventDefault(); startRace(); return; }
+  if (k === 'KeyW' || k === 'ArrowUp') INPUT.up = true;
+  if (k === 'KeyS' || k === 'ArrowDown') INPUT.down = true;
+  if (k === 'KeyA' || k === 'ArrowLeft') INPUT.left = true;
+  if (k === 'KeyD' || k === 'ArrowRight') INPUT.right = true;
+  if (k === 'Space') { INPUT.handbrake = true; e.preventDefault(); }
+  if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = true;
+  if (e.repeat) return;
+  if (k === 'KeyC') cycleCamera();
+  if (k === 'KeyM') toggleSound();
+  if (k === 'Escape' || k === 'KeyP') togglePause();
+  if (k === 'KeyR' && STATE.phase === 'racing' && player.alive) player.recover(false);
+});
+window.addEventListener('keyup', (e) => {
+  const k = e.code;
+  if (k === 'KeyW' || k === 'ArrowUp') INPUT.up = false;
+  if (k === 'KeyS' || k === 'ArrowDown') INPUT.down = false;
+  if (k === 'KeyA' || k === 'ArrowLeft') INPUT.left = false;
+  if (k === 'KeyD' || k === 'ArrowRight') INPUT.right = false;
+  if (k === 'Space') INPUT.handbrake = false;
+  if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = false;
+});
+window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'handbrake', 'turbo']) INPUT[k] = false; if (STATE.phase === 'racing') togglePause(); });
+function bindTouch(id, key) {
+  const b = $(id);
+  const set = (v, e) => { if (e) e.preventDefault(); INPUT[key] = v; b.classList.toggle('pressed', v); };
+  b.addEventListener('touchstart', e => set(true, e), { passive: false });
+  b.addEventListener('touchend', e => set(false, e), { passive: false });
+  b.addEventListener('touchcancel', e => set(false, e), { passive: false });
+  b.addEventListener('mousedown', e => set(true, e)); b.addEventListener('mouseup', e => set(false, e)); b.addEventListener('mouseleave', () => set(false));
+}
+bindTouch('tc-left', 'left'); bindTouch('tc-right', 'right'); bindTouch('tc-brake', 'down'); bindTouch('tc-drift', 'handbrake'); bindTouch('tc-turbo', 'turbo');
+let padPrev = {};
+function pollGamepad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const gp = pads && Array.from(pads).find(p => p && p.connected);
+  if (!gp) { INPUT.steerAxis = 0; INPUT.throttleAxis = 0; INPUT.brakeAxis = 0; return; }
+  const ax = gp.axes[0] || 0; INPUT.steerAxis = Math.abs(ax) > 0.12 ? -ax : 0;
+  const bt = (i) => gp.buttons[i] ? gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0) : 0;
+  INPUT.throttleAxis = bt(7); INPUT.brakeAxis = bt(6);
+  const press = (i) => { const p = gp.buttons[i] && gp.buttons[i].pressed; const was = padPrev[i]; padPrev[i] = p; return p && !was; };
+  INPUT.handbrake = INPUT.handbrake || bt(0) > 0.5; if (bt(0) <= 0.5 && padPrev.hb) INPUT.handbrake = false; padPrev.hb = bt(0) > 0.5;
+  INPUT.turbo = bt(2) > 0.5 || bt(1) > 0.5 || (INPUT.turbo && !padPrev.tb); padPrev.tb = bt(2) > 0.5 || bt(1) > 0.5;
+  if (press(9)) { if (STATE.phase === 'menu' || STATE.phase === 'finished') startRace(); else togglePause(); }
+  if (press(3)) cycleCamera();
+}
+$('btn-start-game').addEventListener('click', startRace);
+$('btn-rematch').addEventListener('click', startRace);
+$('btn-spec-rematch').addEventListener('click', startRace);
+$('btn-spec-results').addEventListener('click', () => endRace('Ваш автомобіль знищено під час заїзду.'));
+$('btn-camera').addEventListener('click', cycleCamera);
+$('btn-sound').addEventListener('click', toggleSound);
+$('btn-pause').addEventListener('click', togglePause);
+$('btn-resume').addEventListener('click', togglePause);
+$('btn-restart').addEventListener('click', startRace);
+$('btn-menu').addEventListener('click', showMenu);
+$('btn-finish-menu').addEventListener('click', showMenu);
+window.addEventListener('resize', () => { applyQualitySettings(); fxAdd.mat.uniforms.scale.value = fxAlpha.mat.uniforms.scale.value = window.innerHeight * 0.9; snowMatFall.uniforms.scale.value = window.innerHeight; });
+
+// =====================================================================
+//  CAMERA & SHADOW FOLLOW
+// =====================================================================
+const _camPos = new THREE.Vector3(0, 40, 40), _camTarget = new THREE.Vector3(), _camDes = new THREE.Vector3(), _camLook = new THREE.Vector3();
+let camYaw = 0, camInit = false;
+function focusCar() {
+  if (player.alive || STATE.phase === 'menu') return player;
+  return raceOrder().find(r => r.alive) || player;
+}
+function updateCamera(dt) {
+  const fc = focusCar(); const fp = fc.model.root.position;
+  if (STATE.phase === 'menu') {
+    STATE.orbitAngle += dt * 0.16;
+    const wide = window.innerWidth > 820;
+    const ox = fp.x + Math.cos(STATE.orbitAngle) * 12.5, oz = fp.z + Math.sin(STATE.orbitAngle) * 12.5;
+    camera.position.set(ox, fp.y + 5.2, oz);
+    _camLook.set(fp.x, fp.y + 0.4, fp.z);
+    if (wide) { // shift the car to the right third of the screen
+      const rx = Math.cos(STATE.orbitAngle + Math.PI / 2), rz = Math.sin(STATE.orbitAngle + Math.PI / 2);
+      _camLook.x += rx * 3.4; _camLook.z += rz * 3.4;
+    }
+    camera.lookAt(_camLook); camInit = false;
+  } else {
+    const p = CAMERA_PRESETS[SETTINGS.camera];
+    if (p.mode === 'iso') {
+      const sz = fc.speed * p.speedZoom;
+      const lx = fp.x + fc.vel.x * p.lookAhead, lz = fp.z + fc.vel.z * p.lookAhead;
+      _camDes.set(lx - (p.back * 0.42 + sz * 0.22), fp.y + p.height + sz * 0.48, lz + (p.back + sz * 0.46));
+      _camLook.set(lx, fp.y * 0.85 + 0.5, lz);
+    } else {
+      const vy = Math.atan2(fc.vel.x, fc.vel.z), fy = fc.yaw;
+      const tgt = fc.speed > 4 && Math.cos(vy - fy) > 0 ? lerpAngle(fy, vy, 0.4) : fy;
+      camYaw = camInit ? lerpAngle(camYaw, tgt, 1 - Math.exp(-4 * dt)) : tgt;
+      const back = p.back + fc.speed * 0.06;
+      _camDes.set(fp.x - Math.sin(camYaw) * back, fp.y + p.height, fp.z - Math.cos(camYaw) * back);
+      _camLook.set(fp.x + Math.sin(camYaw) * 6, fp.y + 1.0, fp.z + Math.cos(camYaw) * 6);
+      // keep camera above ground
+      const g = groundAt(_camDes.x, _camDes.z, fc.trackIdx, _gW); if (_camDes.y < g.h + 1.5) _camDes.y = g.h + 1.5;
+    }
+    if (!camInit) { _camPos.copy(_camDes); _camTarget.copy(_camLook); camInit = true; }
+    _camPos.lerp(_camDes, 1 - Math.exp(-(p.mode === 'iso' ? 6 : 8) * dt));
+    _camTarget.lerp(_camLook, 1 - Math.exp(-(p.mode === 'iso' ? 8 : 12) * dt));
+    let sx = 0, sy = 0, sz2 = 0;
+    if (STATE.shake > 0.01) {
+      const s = STATE.shake * (p.mode === 'iso' ? 1 : 0.4);
+      sx = (Math.random() - 0.5) * s * 1.3; sy = (Math.random() - 0.5) * s; sz2 = (Math.random() - 0.5) * s * 1.3;
+      STATE.shake = Math.max(0, STATE.shake - dt * 3.5);
+    }
+    camera.position.set(_camPos.x + sx, _camPos.y + sy, _camPos.z + sz2);
+    camera.lookAt(_camTarget);
+    const targetFov = p.fov + (fc.turboActive ? 6 : 0) + fc.speed * (p.mode === 'chase' ? 0.18 : 0.04);
+    if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-3 * dt)); camera.updateProjectionMatrix(); }
+  }
+  // texel-snapped shadow frustum around the focus
+  const texel = SHADOW_RADIUS * 2 / sunLight.shadow.mapSize.x;
+  const cx = Math.round(fp.x / texel) * texel, cz = Math.round(fp.z / texel) * texel;
+  sunLight.position.set(cx + sunDir.x * 120, fp.y + sunDir.y * 120, cz + sunDir.z * 120);
+  sunLight.target.position.set(cx, fp.y, cz);
+  skyDome.position.copy(camera.position);
+  snowMatFall.uniforms.center.value.copy(_camTarget.lengthSq() > 0 ? _camTarget : fp);
+}
+
+// =====================================================================
+//  PERF MONITOR & MAIN LOOP
+// =====================================================================
+let fpsFrames = 0, fpsAcc = 0, lowFpsTime = 0;
+const elFps = $('hud-fps'), elFpsDot = $('fps-dot');
+function updatePerf(dt) {
+  fpsFrames++; fpsAcc += dt;
+  if (fpsAcc < 0.5) return;
+  const fps = Math.round(fpsFrames / fpsAcc);
+  elFps.textContent = `${fps} FPS`;
+  elFpsDot.style.background = fps >= 50 ? '#22c55e' : fps >= 38 ? '#f59e0b' : '#ef4444';
+  if (SETTINGS.quality === 'auto' && (STATE.phase === 'racing' || STATE.phase === 'menu')) {
+    if (fps < 46) { lowFpsTime += fpsAcc; if (lowFpsTime >= 2.5 && CONFIG.autoLevel < 2) { CONFIG.autoLevel++; applyQualitySettings(); setNightProps(currentTod.night); lowFpsTime = 0; } }
+    else lowFpsTime = Math.max(0, lowFpsTime - fpsAcc);
+  }
+  fpsFrames = 0; fpsAcc = 0;
+}
+function simStep(dt) {
+  const racing = STATE.phase === 'racing';
+  if (racing) {
+    STATE.elapsed += dt;
+    if (STATE.leaderFinishedTimer > 0) { STATE.leaderFinishedTimer -= dt; if (STATE.leaderFinishedTimer <= 0) endRace('Заїзд завершено після фінішу лідера!'); }
+  }
+  const canDrive = racing || STATE.phase === 'finished';
+  for (const r of allRacers) r.step(dt, canDrive);
+  resolveCollisions();
+  stepDebris(dt);
+}
+let lastTime = performance.now();
+function animate(now) {
+  if (window.__zrStop) { lastTime = now; requestAnimationFrame(animate); return; }
+  requestAnimationFrame(animate);
+  animateBody(now);
+}
+function animateBody(now) {
+  let frameDt = Math.min((now - lastTime) / 1000, 0.1); lastTime = now;
+  STATE.frame++; updatePerf(frameDt);
+  pollGamepad();
+  if (STATE.slowmo > 0) { STATE.slowmo -= frameDt; frameDt *= 0.35; }
+  const simActive = STATE.phase === 'racing' || STATE.phase === 'finished' || STATE.phase === 'countdown';
+  if (STATE.phase === 'countdown') updateCountdown(frameDt);
+  if (simActive) {
+    STATE.accumulator = Math.min(FIXED_DT * MAX_STEPS, STATE.accumulator + frameDt);
+    while (STATE.accumulator >= FIXED_DT) { simStep(FIXED_DT); STATE.accumulator -= FIXED_DT; }
+    if (STATE.phase !== 'countdown' && $('countdown').style.display !== 'none' && STATE.countdown < -0.8) $('countdown').style.display = 'none';
+    if (STATE.phase !== 'countdown') STATE.countdown -= frameDt;
+  }
+  const alpha = simActive ? STATE.accumulator / FIXED_DT : 1;
+  if (STATE.phase !== 'paused') {
+    for (const r of allRacers) r.render(alpha, frameDt);
+    renderDebris(alpha, frameDt);
+    flushSkids();
+    updatePickups(simActive && STATE.phase !== 'countdown' ? frameDt : 0);
+    fxAdd.update(frameDt); fxAlpha.update(frameDt); updateShockwaves(frameDt);
+    if (simActive) { updateHUD(); updatePopupsAndTags(frameDt); }
+    snowMatFall.uniforms.time.value += frameDt;
+    animateCrowd(now / 1000);
+  }
+  audio.update(player, (STATE.phase === 'racing' || STATE.phase === 'countdown') && player.alive, frameDt);
+  updateCamera(frameDt);
+  hurtPulse = Math.max(0, hurtPulse - frameDt * 2.5);
+  if (composer) {
+    vignettePass.uniforms.hurt.value = Math.max(hurtPulse * 0.6, player.alive && STATE.phase === 'racing' ? clamp((30 - player.hp) / 30, 0, 1) * (0.45 + 0.2 * Math.sin(now / 160)) : 0);
+    vignettePass.uniforms.time.value = (now / 1000) % 100;
+    composer.render();
+  } else renderer.render(scene, camera);
+}
+
+// =====================================================================
+//  BOOT
+// =====================================================================
+async function boot() {
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  try {
+    bootProgress(0.1, 'Завантаження шрифтів…');
+    await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]);
+    try { await Promise.race([document.fonts.load('900 54px Unbounded'), new Promise(r => setTimeout(r, 1200))]); } catch (e) {}
+    bootProgress(0.25, 'Будуємо Крижане Кільце…'); await tick();
+    buildWorld();
+    bootProgress(0.7, 'Готуємо машини…'); await tick();
+    applyQualitySettings();
+    buildRacers();
+    applyTimeOfDay(SETTINGS.tod);
+    setCamera(SETTINGS.camera);
+    buildMenu();
+    bootProgress(0.9, 'Прогрів шейдерів…'); await tick();
+    renderer.compile(scene, camera);
+    bootProgress(1, 'Готово');
+    showMenu();
+    window.__gameReady = true;
+    requestAnimationFrame((t) => { lastTime = t; animate(t); });
+    setTimeout(() => { const b = $('boot'); if (b) b.classList.add('hide'); }, 250);
+  } catch (err) {
+    console.error(err);
+    showFatalError('Помилка ініціалізації: ' + (err && err.message ? err.message : String(err)));
+  }
+}
+
+// debug / test hooks
+window.__zr = {
+  STATE, SETTINGS, get racers() { return allRacers; }, get player() { return player; }, startRace, endRace, showMenu,
+  simulate(seconds) { const n = Math.round(seconds / FIXED_DT); for (let i = 0; i < n; i++) { if (STATE.phase === 'countdown') { updateCountdown(FIXED_DT); } simStep(FIXED_DT); updatePickups(FIXED_DT); } },
+  RL, TRACK_LENGTH,
+    frame(n) { let t = lastTime; window.__zrStop = false; for (let i = 0; i < (n || 1); i++) { t += 16.7; animateBody(t); } window.__zrStop = true; },
+  camera, scene, renderer
+};
+boot();
