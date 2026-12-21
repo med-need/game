@@ -359,6 +359,7 @@ const _g = { h: 0, surf: 0, rampIdx: -1, lateral: 0, s: 0, idx: 0 };
 const _tqG = { ...(_tq) };
 function groundAt(x, z, hint, out) {
   const o = out || _g;
+  if (MODE === 'arena') return arenaGround(x, z, o);
   const q = queryTrack(x, z, hint, _tqG);
   let h = q.y; const a = q.dist - HALF_ROAD;
   o.surf = 0; o.rampIdx = -1; o.lateral = q.lateral; o.s = q.s; o.idx = q.idx;
@@ -659,21 +660,25 @@ function buildGrandstand() {
   const cim = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.28, 0.5, 2, 6), new THREE.MeshStandardMaterial({ roughness: 0.8 }), crowdPos.length);
   const o = new THREE.Object3D(), pal = [0xef4444, 0x3b82f6, 0xfacc15, 0x22c55e, 0xf97316, 0xffffff, 0x111827, 0xa855f7];
   crowdPos.forEach((c, k) => { o.position.set(c[0], c[1], c[2]); o.updateMatrix(); cim.setMatrixAt(k, o.matrix); cim.setColorAt(k, new THREE.Color(pal[k % pal.length])); });
-  g.add(cim); crowdMesh = cim; crowdBase = crowdPos;
+  g.add(cim); crowds.push({ mesh: cim, base: crowdPos });
   scene.add(g);
 }
-let crowdMesh = null, crowdBase = null;
+const _crowdO = new THREE.Object3D();
 function animateCrowd(t) {
-  if (!crowdMesh || STATE.frame % 3) return;
-  const o = new THREE.Object3D();
-  for (let k = 0; k < crowdBase.length; k++) {
-    const c = crowdBase[k]; const j = Math.max(0, Math.sin(t * 7 + k * 1.7)) * 0.22 * (STATE.phase === 'racing' ? 1 : 0.3);
-    o.position.set(c[0], c[1] + j, c[2]); o.updateMatrix(); crowdMesh.setMatrixAt(k, o.matrix);
+  if (STATE.frame % 3) return;
+  for (const cr of crowds) {
+    let ob = cr.mesh, shown = true; while (ob) { if (!ob.visible) { shown = false; break; } ob = ob.parent; }
+    if (!shown) continue;
+    const o = _crowdO, base = cr.base;
+    for (let k = 0; k < base.length; k++) {
+      const c = base[k]; const j = Math.max(0, Math.sin(t * 7 + k * 1.7)) * 0.22 * (STATE.phase === 'racing' ? 1 : 0.3);
+      o.position.set(c[0], c[1] + j, c[2]); o.updateMatrix(); cr.mesh.setMatrixAt(k, o.matrix);
+    }
+    cr.mesh.instanceMatrix.needsUpdate = true;
   }
-  crowdMesh.instanceMatrix.needsUpdate = true;
 }
 
-function buildRampMeshes() {
+function buildRampMeshes(list, baseFn) {
   const deckTex = canvasTex(256, 512, (ctx, w, h) => {
     ctx.fillStyle = '#3a4459'; ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 32) { ctx.fillStyle = y % 64 ? '#424d63' : '#363f53'; ctx.fillRect(0, y, w, 30); }
@@ -688,10 +693,10 @@ function buildRampMeshes() {
   hazard.wrapS = THREE.RepeatWrapping;
   const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.55, metalness: 0.45, side: THREE.DoubleSide });
   const sideMat = new THREE.MeshStandardMaterial({ map: hazard, roughness: 0.5, metalness: 0.2, side: THREE.DoubleSide });
-  RAMPS.forEach(r => {
+  list.forEach(r => {
     const NZ = 10, hw = r.wid / 2;
     const toWorld = (lx, lz) => [r.x + lx * r.cos + lz * r.sin, r.z - lx * r.sin + lz * r.cos];
-    const baseY = (x, z) => queryTrack(x, z, r.trackIdx, _tqT).y;
+    const baseY = baseFn || ((x, z) => queryTrack(x, z, r.trackIdx, _tqT).y);
     // deck
     const dp = [], du = [], di = [];
     for (let k = 0; k <= NZ; k++) {
@@ -726,12 +731,17 @@ function setNightProps(night) {
 }
 
 function buildWorld() {
-  buildTerrain();
-  buildTrack();
-  buildBarriersAndPoles();
-  lightPoolMat = buildLightTowers();
-  buildMountains();
-  buildTrees();
-  buildGrandstand();
-  buildRampMeshes();
+  buildMountains(); // shared backdrop
+  captureInto(raceGroup, () => {
+    buildTerrain();
+    buildTrack();
+    buildBarriersAndPoles();
+    lightPoolMat = buildLightTowers();
+    buildTrees();
+    buildGrandstand();
+    buildRampMeshes(RAMPS);
+  });
+  captureInto(arenaGroup, buildArena);
+  applyWorldVisibility();
 }
+function applyWorldVisibility() { raceGroup.visible = MODE === 'race'; arenaGroup.visible = MODE === 'arena'; }

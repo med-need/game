@@ -87,6 +87,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 #hud-toast.gold{background:rgba(245,158,11,.95);color:#111}
 #hud-toast.good{background:rgba(22,163,74,.95)}
 #hud-toast.danger{background:rgba(220,38,38,.95)}
+#storm-warn{position:absolute;top:30%;left:50%;transform:translateX(-50%);font-family:var(--fd);font-weight:900;font-size:20px;color:#0b1220;background:rgba(186,230,253,.95);padding:10px 22px;border-radius:12px;display:none;animation:blink .6s infinite alternate;white-space:nowrap}
 #wrong-way{position:absolute;top:36%;left:50%;transform:translateX(-50%);font-family:var(--fd);font-weight:900;font-size:22px;color:#fff;background:rgba(220,38,38,.9);padding:10px 22px;border-radius:12px;display:none;animation:blink .6s infinite alternate}
 @keyframes blink{to{opacity:.55}}
 #countdown{position:absolute;top:30%;left:50%;transform:translate(-50%,-50%);display:none;flex-direction:column;align-items:center;gap:14px}
@@ -211,7 +212,7 @@ details[open] summary{margin-bottom:8px}
 <div id="game-container"><canvas id="three-canvas"></canvas></div>
 
 <div id="boot">
-  <div class="boot-title">ЗИМОВЕ РАЛІ <span>3D</span> 2.0</div>
+  <div class="boot-title">ЗИМОВЕ РАЛІ <span>3D</span> 2.1</div>
   <div class="boot-bar"><i id="boot-fill"></i></div>
   <div id="boot-msg">Завантаження двигуна…</div>
 </div>
@@ -252,6 +253,7 @@ details[open] summary{margin-bottom:8px}
   </div>
   <div id="hud-toast"></div>
   <div id="wrong-way">⛔ НЕПРАВИЛЬНИЙ НАПРЯМОК</div>
+  <div id="storm-warn">🌪 ВИ В ХУРТОВИНІ! НАЗАД ДО ЦЕНТРУ</div>
   <div id="countdown"><div class="glass lights" id="cd-lights"><i></i><i></i><i></i></div><div id="cd-num">3</div></div>
   <div class="glass" id="spectate-bar">
     <span style="font-size:12px;font-weight:800;color:#fca5a5">🔥 ВАС ЗНИЩЕНО — СПОСТЕРЕЖЕННЯ</span>
@@ -301,16 +303,16 @@ details[open] summary{margin-bottom:8px}
 <div class="overlay" id="menu" style="display:none">
   <div class="menu-col">
     <div class="brand">
-      <span class="brand-tag">КРИЖАНЕ КІЛЬЦЕ • 6 АВТО • ВЕРСІЯ 2.0</span>
+      <span class="brand-tag">КІЛЬЦЕ + АРЕНА • 6 АВТО • ВЕРСІЯ 2.1</span>
       <h1>ЗИМОВЕ РАЛІ <em>3D</em></h1>
       <p>Перегони, в яких перемагає не лише швидкий, а й живучий. Тарань, збирай фішки, стрибай з трамплінів і дотягни авто до фінішу цілим.</p>
     </div>
     <div>
       <div class="sec-t">РЕЖИМ</div>
       <div class="modes">
-        <button class="mode on"><b>Перегони + Виживання</b><small>Очки за фініш, KO, фішки й виживання</small></button>
+        <button class="mode on" data-mode="race"><b>Перегони + Виживання</b><small>Очки за фініш, KO, фішки й виживання</small></button>
         <button class="mode lock" disabled><b>Вибування</b><small>Останній на колі вибуває</small></button>
-        <button class="mode lock" disabled><b>Зимова Арена</b><small>Відкрита бойова арена</small></button>
+        <button class="mode" data-mode="arena"><b>Зимова Арена</b><small>Бій у чаші, хуртовина звужує арену</small></button>
       </div>
     </div>
     <div>
@@ -325,7 +327,7 @@ details[open] summary{margin-bottom:8px}
       <div class="sec-t">НАЛАШТУВАННЯ ЗАЇЗДУ</div>
       <div class="opts">
         <label>Складність</label><div class="seg" data-opt="difficulty"><button data-v="easy">Легко</button><button data-v="normal">Норма</button><button data-v="hard">Хардкор</button></div>
-        <label>Кола</label><div class="seg" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
+        <label id="laps-label">Кола</label><div class="seg" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
         <label>Час доби</label><div class="seg" data-opt="tod"><button data-v="day">День</button><button data-v="sunset">Захід</button><button data-v="night">Ніч</button></div>
         <label>Керування</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
         <label>Графіка</label><div class="seg" data-opt="quality"><button data-v="auto">Авто</button><button data-v="high">Висока</button><button data-v="medium">Середня</button><button data-v="low">Швидка</button></div>
@@ -377,7 +379,7 @@ details[open] summary{margin-bottom:8px}
     <h2 id="finish-title">ПІДСУМКИ 🏆</h2>
     <p class="sub" id="finish-reason"></p>
     <table class="results">
-      <thead><tr><th>#</th><th>ПІЛОТ</th><th>ФІНІШ</th><th>KO</th><th>ФІШКИ</th><th>ВИЖ.</th><th>КОЛО</th><th>ВСЬОГО</th></tr></thead>
+      <thead><tr><th>#</th><th>ПІЛОТ</th><th id="res-col-finish">ФІНІШ</th><th>KO</th><th>ФІШКИ</th><th>ВИЖ.</th><th id="res-col-lap">КОЛО</th><th>ВСЬОГО</th></tr></thead>
       <tbody id="results-tbody"></tbody>
     </table>
     <div class="btns">

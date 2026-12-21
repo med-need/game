@@ -2,10 +2,10 @@
 //  VEHICLE DYNAMICS — rigid body + raycast suspension + snow tyre model
 // =====================================================================
 const SURF = [
-  { name: 'road', mu: 0.92, roll: 0.25, spray: 0.4 },
-  { name: 'ice', mu: 0.46, roll: 0.10, spray: 0.0 },
-  { name: 'bank', mu: 0.72, roll: 3.2, spray: 1.6 },
-  { name: 'ramp', mu: 1.0, roll: 0.25, spray: 0.0 }
+  { name: 'road', mu: 0.80, roll: 0.25, spray: 0.4 },   // packed snow, studded tyres
+  { name: 'ice', mu: 0.36, roll: 0.10, spray: 0.0 },
+  { name: 'bank', mu: 0.62, roll: 3.2, spray: 1.6 },    // deep snow: low grip + sinkage drag
+  { name: 'ramp', mu: 0.92, roll: 0.25, spray: 0.0 }
 ];
 const SUSP_REST = 0.30, SUSP_STATIC = 0.10, MOUNT_Y = (WHEEL_R - COM_H) + SUSP_REST - SUSP_STATIC;
 
@@ -19,6 +19,17 @@ const _tqC = { ..._tq };
 const BODY_CORNERS = [];
 for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) BODY_CORNERS.push([x * 0.93, y > 0 ? 0.95 - COM_H + 0.5 : 0.3 - COM_H, z * 2.12]);
 
+// ground normal by central differences of the physics height field
+const _gN1 = { h: 0, surf: 0, rampIdx: -1, lateral: 0, s: 0, idx: 0 }, _gN2 = { ..._gN1 };
+function groundNormal(x, z, hint, h0, out) {
+  const e = 0.35;
+  const hx = groundAt(x + e, z, hint, _gN1).h, hz = groundAt(x, z + e, hint, _gN2).h;
+  out.set(-(hx - h0) / e, 1, -(hz - h0) / e);
+  const l = out.length(); out.divideScalar(l);
+  if (out.y < 0.55) out.set(0, 1, 0); // vertical wall faces (ramp sides) are handled as walls
+  return out;
+}
+const _gn = new THREE.Vector3();
 function maxSteerLock(car) { const v = Math.max(0, car.forwardSpeed); const arcade = !car.isPlayer || SETTINGS.assist === 'arcade'; return 0.6 / (1 + v * (arcade ? 0.085 : 0.07)) * car.cls.steer; }
 function pacejka(a) { return Math.sin(1.45 * Math.atan(9.0 * a)); }
 
@@ -51,8 +62,14 @@ class Racer {
   reset() {
     const slot = gridSlot(this.id);
     const p = trackPoints[slot.idx], t = trackTangents[slot.idx], r = trackRights[slot.idx];
-    this.pos.set(p.x + r.x * slot.lat, p.y + COM_H + 0.02, p.z + r.z * slot.lat);
-    this.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(t.x, t.z));
+    if (MODE === 'arena') {
+      const sp = arenaSpawn(this.id);
+      this.pos.set(sp.x, arenaFloorH(sp.x, sp.z) + COM_H + 0.02, sp.z);
+      this.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sp.yaw);
+    } else {
+      this.pos.set(p.x + r.x * slot.lat, p.y + COM_H + 0.02, p.z + r.z * slot.lat);
+      this.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(t.x, t.z));
+    }
     this.vel.set(0, 0, 0); this.ang.set(0, 0, 0);
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
     this.updateBasis();
@@ -64,8 +81,9 @@ class Racer {
     this.hp = 100; this.turbo = 100; this.armorTimer = 0; this.ramTimer = 0;
     this.zones = { front: 100, rear: 100, left: 100, right: 100 };
     this.detached = {}; this.fireLightSlot = null; this.lastHitBy = null; this.lastHitTime = -99;
-    this.ptsFinish = 0; this.ptsKO = 0; this.ptsChips = 0; this.ptsSurvival = 0; this.kos = 0;
+    this.ptsFinish = 0; this.ptsKO = 0; this.ptsChips = 0; this.ptsSurvival = 0; this.kos = 0; this.stormAcc = 0; this.surviveTime = 0;
     this.trackIdx = slot.idx; this.trackS = slot.idx; this.trackTx = t.x; this.trackTz = t.z; this.groundY = p.y; this.lateral = slot.lat; this.lap = 1; this.maxIdxThisLap = 0;
+    if (MODE === 'arena') { this.trackIdx = 0; this.trackS = 0; this.lateral = 0; this.groundY = this.pos.y - COM_H; const f = _t1.set(0, 0, 1).applyQuaternion(this.quat); this.trackTx = f.x; this.trackTz = f.z; }
     this.totalProgress = -slot.row * 0.02 - slot.col * 0.001 - (slot.idx > TRACK_SAMPLES / 2 ? 0 : 0);
     this.lapStart = 0; this.bestLap = 0; this.lastLap = 0;
     this.smokeTimer = 0; this.fxTimer = 0; this.airSlamCooldown = 0; this.scrapeTimer = 0;
@@ -156,7 +174,7 @@ class Racer {
 
     const arcade = !this.isPlayer || SETTINGS.assist === 'arcade';
     const cls = this.cls, power = cls.power * (this.turboActive ? 1.45 : 1);
-    const Pm = 300 * power, aMax = 12.5 * (this.turboActive ? 1.3 : 1) * (0.85 + 0.15 * cls.power);
+    const Pm = 300 * power, aMax = cls.accel * (this.turboActive ? 1.3 : 1);
     const vF = this.vel.dot(F);
     let engineA = 0;
     if (this.alive) {
@@ -164,7 +182,10 @@ class Racer {
       if (this.brake > 0 && vF < 0.8) engineA = -this.brake * (vF > -12 ? 8 : 0); // reverse
     }
     const driveForce = engineA * m;
-    const brakeForce = (this.brake > 0 && vF > 0.8) ? this.brake * 21 * m : 0;
+    const brakeForce = (this.brake > 0 && vF > 0.8) ? this.brake * 10.5 * m : 0;
+    // engine braking when coasting (driven wheels), helps lift-off rotation
+    const engBrake = (this.alive && this.throttle === 0 && this.brake === 0 && Math.abs(vF) > 1) ? 1.3 * m * Math.min(1, Math.abs(vF) / 8) : 0;
+    const pro = !arcade;
 
     // pre-pass: suspension compression (for anti-roll)
     const s = cls.scale;
@@ -185,6 +206,7 @@ class Racer {
         if (g.surf === 1) onIce++; if (g.surf === 2) onBank++;
       }
       w.mx = _p.x; w.my = _p.y; w.mz = _p.z; w.gh = g.h;
+      if (w.contact) { groundNormal(_p.x, _p.z, this.trackIdx, g.h, _gn); w.nx = _gn.x; w.ny = _gn.y; w.nz = _gn.z; }
     }
     const arb = this.k * 0.7;
     const arbF = (this.wheelState[0].contact && this.wheelState[1].contact) ? (this.wheelState[0].comp - this.wheelState[1].comp) * arb : 0;
@@ -196,7 +218,8 @@ class Racer {
       const w = this.wheelState[i], wd = w.def;
       w.steer = wd.front ? this.steer : 0;
       if (!w.contact) { w.load = 0; w.slip = 0; w.spinRate = lerp(w.spinRate, this.throttle * 30, 0.05); continue; }
-      let Fs = this.k * w.comp + this.c * (w.comp - w.prevComp) / dt;
+      const cv = (w.comp - w.prevComp) / dt; // compression velocity: softer bump, firmer rebound
+      let Fs = this.k * w.comp + this.c * cv * (cv > 0 ? 0.75 : 1.35);
       Fs += (i === 0 ? arbF : i === 1 ? -arbF : i === 2 ? arbR : -arbR);
       if (w.len < 0.03) Fs += this.k * 6 * (0.03 - w.len);
       Fs = clamp(Fs, 0, m * GRAVITY * 2.6);
@@ -210,17 +233,24 @@ class Racer {
       w.cx = _p.x; w.cy = w.gh; w.cz = _p.z;
       this.pointVelocity(_p, _v);
       const cs = Math.cos(w.steer), sn = Math.sin(w.steer);
-      _wf.copy(F).multiplyScalar(cs).addScaledVector(S, sn); _wf.y = 0; _wf.normalize();
-      _ws.copy(S).multiplyScalar(cs).addScaledVector(F, -sn); _ws.y = 0; _ws.normalize();
+      // tyre axes projected onto the local ground plane (slopes, banks, ramps)
+      _gn.set(w.nx, w.ny, w.nz);
+      _wf.copy(F).multiplyScalar(cs).addScaledVector(S, sn); _wf.addScaledVector(_gn, -_wf.dot(_gn)).normalize();
+      _ws.copy(S).multiplyScalar(cs).addScaledVector(F, -sn); _ws.addScaledVector(_gn, -_ws.dot(_gn)).normalize();
       const vLong = _v.dot(_wf), vLat = _v.dot(_ws);
       const surf = SURF[w.surf];
-      let mu = surf.mu * cls.grip * (this.alive ? 1 : 0.8);
-      const locked = (!wd.front && this.handbrake) || !this.alive;
+      // load sensitivity: an overloaded tyre gives proportionally less grip (weight transfer matters)
+      const loadK = clamp(1.1 - 0.1 * Fs / (m * GRAVITY * 0.25), 0.82, 1.1);
+      let mu = surf.mu * cls.grip * loadK * (this.alive ? 1 : 0.8) * (pro ? 0.94 : 1);
+      // pro: hard braking can lock the wheels (no ABS) on low grip
+      const lockBrake = pro && brakeForce > 0 && this.brake > 0.8 && vLong > 3 && brakeForce * (wd.front ? 0.3 : 0.2) > mu * Fs * 1.05;
+      const locked = (!wd.front && this.handbrake) || !this.alive || lockBrake;
       // longitudinal
       let Fx = 0;
       const share = wd.front ? 0.45 : 0.55;
       if (driveWheels > 0 && this.alive) Fx += driveForce * share * 2 / Math.max(2, driveWheels);
       if (brakeForce > 0) Fx -= Math.sign(vLong) * brakeForce * (wd.front ? 0.3 : 0.2);
+      if (engBrake > 0) Fx -= Math.sign(vLong) * engBrake * share * 2 / Math.max(2, driveWheels);
       Fx -= vLong * surf.roll * m * 0.25 / Math.max(1, Math.abs(vLong)) * Math.min(1, Math.abs(vLong));
       if (locked && Math.abs(vLong) > 0.3) Fx = -Math.sign(vLong) * mu * Fs * 0.75;
       else if (locked) Fx = -vLong * m * 0.25 / dt * 0.5;
@@ -268,6 +298,8 @@ class Racer {
     if (!this.onGround) {
       // air control: steer yaws a little, auto-level pitch/roll (arcade)
       _torque.addScaledVector(U, steerIn * this.Ilocal.y * 1.4);
+      // throttle lifts the nose, brake drops it (wheel reaction torque) — lets you square up landings
+      _torque.addScaledVector(S, (this.brake - this.throttle) * this.Ilocal.x * (arcade ? 0.6 : 1.1));
       const lev = arcade ? 5 : 1.5;
       _t1.crossVectors(U, _t2.set(0, 1, 0)); // axis to rotate U toward up
       _torque.addScaledVector(_t1, this.Ilocal.x * lev);
@@ -285,15 +317,18 @@ class Racer {
       const bc = BODY_CORNERS[c];
       this.localToWorld(bc[0] * s, bc[1] * s, bc[2] * s, _p);
       const g = groundAt(_p.x, _p.z, this.trackIdx, _gW);
-      const pen = g.h - _p.y;
+      let pen = g.h - _p.y;
       if (pen <= 0) continue;
+      if (g.surf === 3 && pen > 0.7) continue; // corner is inside a ramp wedge: that's a wall hit, handled by resolveRampWalls
+      groundNormal(_p.x, _p.z, this.trackIdx, g.h, _gn); pen *= _gn.y;
       this.pointVelocity(_p, _v);
-      const vn = _v.y;
+      const vn = _v.dot(_gn);
       let Fn = pen * m * 260 - vn * m * 14; if (Fn <= 0) continue;
       Fn = Math.min(Fn, m * GRAVITY * 6);
-      _t1.set(0, Fn, 0);
-      const vt = Math.hypot(_v.x, _v.z);
-      if (vt > 0.01) { const fr = Math.min(0.55 * Fn, vt * m * 0.25 / dt) / vt; _t1.x -= _v.x * fr; _t1.z -= _v.z * fr; }
+      _t1.copy(_gn).multiplyScalar(Fn);
+      _v.addScaledVector(_gn, -vn); // tangential sliding velocity
+      const vt = _v.length();
+      if (vt > 0.01) { const fr = Math.min(0.55 * Fn, vt * m * 0.25 / dt) / vt; _t1.addScaledVector(_v, -fr); }
       _force.add(_t1); _r.copy(_p).sub(this.pos); _t2.crossVectors(_r, _t1); _torque.add(_t2);
       if (vt > 6) scraping = true;
       if (pen > 0.6) this.pos.y += (pen - 0.6); // never sink
@@ -326,6 +361,11 @@ class Racer {
     if (!this.alive) this.wreckFx(dt); else this.driveFx(dt);
     this.updateProgress(dt);
     this.checkUpsideDown(dt);
+    // safety net: never fall through the world
+    if (!(this.pos.y > this.groundY - 6)) {
+      if (this.alive) this.recover(false);
+      else { this.pos.y = groundAt(this.pos.x, this.pos.z, this.trackIdx, _gW).h + COM_H + 0.3; this.vel.set(0, 0, 0); this.ang.set(0, 0, 0); this.prevPos.copy(this.pos); }
+    }
   }
 
   onLand() {
@@ -338,14 +378,24 @@ class Racer {
   }
 
   resolveBarrier() {
-    const q = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC);
     const F = this._F, S = this._S;
-    const ext = Math.abs(F.x * q.rx + F.z * q.rz) * this.halfL + Math.abs(S.x * q.rx + S.z * q.rz) * this.halfW;
-    const limit = BARRIER_LAT - ext;
-    const absLat = Math.abs(q.lateral);
-    if (absLat <= limit) return;
-    const sign = Math.sign(q.lateral), nx = -q.rx * sign, nz = -q.rz * sign; // normal pointing back to track
-    const pen = absLat - limit;
+    let nx, nz, pen;
+    if (MODE === 'arena') { // circular wall
+      const dx = this.pos.x - ARENA.cx, dz = this.pos.z - ARENA.cz, r = Math.hypot(dx, dz) || 1;
+      const ox = dx / r, oz = dz / r;
+      const ext = Math.abs(F.x * ox + F.z * oz) * this.halfL + Math.abs(S.x * ox + S.z * oz) * this.halfW;
+      const limit = ARENA.wallR - ext;
+      if (r <= limit) return;
+      nx = -ox; nz = -oz; pen = r - limit;
+    } else {
+      const q = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC);
+      const ext = Math.abs(F.x * q.rx + F.z * q.rz) * this.halfL + Math.abs(S.x * q.rx + S.z * q.rz) * this.halfW;
+      const limit = BARRIER_LAT - ext;
+      const absLat = Math.abs(q.lateral);
+      if (absLat <= limit) return;
+      const sign = Math.sign(q.lateral); nx = -q.rx * sign; nz = -q.rz * sign; // normal pointing back to track
+      pen = absLat - limit;
+    }
     this.pos.x += nx * pen; this.pos.z += nz * pen;
     // contact point: the corner furthest outward
     let best = -1e9; _p.set(0, 0, 0);
@@ -378,17 +428,18 @@ class Racer {
   }
 
   resolveRampWalls() {
-    for (let i = 0; i < RAMPS.length; i++) {
-      const r = RAMPS[i];
+    const ramps = activeRamps();
+    for (let i = 0; i < ramps.length; i++) {
+      const r = ramps[i];
       if (Math.abs(this.pos.x - r.x) > 12 || Math.abs(this.pos.z - r.z) > 12) continue;
       const [lx, lz] = rampLocal(r, this.pos.x, this.pos.z);
       // car extent along ramp axes
       const fl = this._F.x * r.cos - this._F.z * r.sin, fz = this._F.x * r.sin + this._F.z * r.cos;
       const sl = this._S.x * r.cos - this._S.z * r.sin, sz = this._S.x * r.sin + this._S.z * r.cos;
       const ex = Math.abs(fl) * this.halfL + Math.abs(sl) * this.halfW, ez = Math.abs(fz) * this.halfL + Math.abs(sz) * this.halfW;
-      const hw = r.wid * 0.5 + ex * 0.8, hl = r.len * 0.5 + ez * 0.8;
+      const hw = r.wid * 0.5 + ex, hl = r.len * 0.5 + ez;
       if (Math.abs(lx) > hw || Math.abs(lz) > hl) continue;
-      const baseY = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC).y;
+      const baseY = r.arena ? 0 : queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC).y;
       const deckH = rampProfile(r, clamp(lz, -r.len / 2, r.len / 2));
       const carBottom = this.pos.y - COM_H - baseY;
       if (carBottom > deckH - 0.45) continue; // above the deck: fine
@@ -426,8 +477,25 @@ class Racer {
     if (!this.alive) return;
     if (this._U.y < 0.25 && this.speed < 4) { this.upsideTimer += dt; if (this.upsideTimer > 1.6) this.recover(true); }
     else this.upsideTimer = 0;
+    // hung up on an edge (no wheels touching, not moving): put it back on its wheels
+    if (this.wheelsOnGround < 2 && this.speed < 1.2 && Math.abs(this.vel.y) < 0.6) { this.hungTimer = (this.hungTimer || 0) + dt; if (this.hungTimer > 1.5) { this.hungTimer = 0; this.recover(false); } }
+    else this.hungTimer = 0;
   }
   recover(flipped) {
+    if (MODE === 'arena') {
+      let dx = this.pos.x - ARENA.cx, dz = this.pos.z - ARENA.cz, r = Math.hypot(dx, dz) || 1;
+      const rr = Math.min(r, ARENA.flatR - 4, (STATE.stormR || ARENA.wallR) - 4);
+      let x = ARENA.cx + dx / r * rr, z = ARENA.cz + dz / r * rr;
+      for (const rp of ARENA_RAMPS) { const ddx = x - rp.x, ddz = z - rp.z; if (ddx * ddx + ddz * ddz < 64) { x = rp.x - rp.sin * 10; z = rp.z - rp.cos * 10; } }
+      this.pos.set(x, arenaFloorH(x, z) + COM_H + 0.6, z);
+      this.quat.setFromAxisAngle(_t1.set(0, 1, 0), Math.atan2(ARENA.cx - x, ARENA.cz - z));
+      this.vel.set(0, 0, 0); this.ang.set(0, 0, 0);
+      this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat); this.upsideTimer = 0; this.stuckTimer = 0;
+      this.updateBasis();
+      if (flipped) this.applyDamage('front', 4, this.lastHitBy && STATE.elapsed - this.lastHitTime < 4 ? this.lastHitBy : null, null, true);
+      if (this.isPlayer) showToast('АВТО ПОВЕРНУТО НА КОЛЕСА', '');
+      return;
+    }
     const q = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC);
     const lat = clamp(q.lateral, -HALF_ROAD + 3, HALF_ROAD - 3) * (flipped ? 1 : 0.4);
     // keep away from ramps
@@ -502,6 +570,11 @@ class Racer {
 
   // ---------------- race progress ----------------
   updateProgress(dt) {
+    if (MODE === 'arena') {
+      this.groundY = arenaFloorH(this.pos.x, this.pos.z); this.trackTx = this._F.x; this.trackTz = this._F.z;
+      if (this.alive && STATE.phase === 'racing') this.surviveTime += dt;
+      return;
+    }
     const q = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC);
     const prevIdx = this.trackIdx;
     this.trackIdx = q.idx; this.trackS = q.s; this.lateral = q.lateral; this.groundY = q.y;
@@ -616,10 +689,13 @@ class Racer {
     } else addKillfeed(`🔥 ${this.profile.name} вибув!`, '');
     if (this.isPlayer) { $('spectate-bar').style.display = 'flex'; $('touch-controls').style.display = 'none'; STATE.slowmo = 1.2; }
     const aliveList = allRacers.filter(r => r.alive);
+    if (MODE === 'arena' && STATE.phase === 'racing') { // placement by order of elimination
+      this.finishRank = aliveList.length + 1; this.ptsFinish += FINISH_POINTS[Math.min(5, aliveList.length)];
+    }
     if (aliveList.length === 1) {
       const sv = aliveList[0]; sv.ptsSurvival += PTS.lastAlive;
       addKillfeed(`🏆 ${sv.profile.name} — ОСТАННІЙ ВИЖИВШИЙ! (+${PTS.lastAlive})`, 'gold');
-      endRace(`Останній виживший на трасі: ${sv.profile.name}! (+${PTS.lastAlive} очок)`);
+      endRace(`Останній виживший ${MODE === 'arena' ? 'на арені' : 'на трасі'}: ${sv.profile.name}! (+${PTS.lastAlive} очок)`);
     }
   }
 

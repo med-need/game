@@ -18,7 +18,7 @@ const RL = { off: new Float32Array(TRACK_SAMPLES), curv: new Float32Array(TRACK_
   // light smoothing
   for (let k = 0; k < 6; k++) { const c = Float32Array.from(off); for (let i = 0; i < N; i++) off[i] = (c[idxWrap(i - 1)] + c[i] * 2 + c[idxWrap(i + 1)]) / 4; }
   upd();
-  const aLat = 12.5, aBrake = 13.5;
+  const aLat = 11.0, aBrake = 10.0;
   for (let i = 0; i < N; i++) {
     const a = idxWrap(i - 5), b = idxWrap(i + 5);
     const ax = px[a] - px[i], az = pz[a] - pz[i], bx = px[b] - px[i], bz = pz[b] - pz[i];
@@ -34,7 +34,7 @@ const RL = { off: new Float32Array(TRACK_SAMPLES), curv: new Float32Array(TRACK_
   }
 })();
 
-const GOAL_ICON = { race: '🏁', attack: '⚔️', survive: '🔧', chip: '🪙', ramp: '🚀', defend: '🛡', recover: '↩' };
+const GOAL_ICON = { race: '🏁', attack: '⚔️', survive: '🔧', chip: '🪙', ramp: '🚀', defend: '🛡', recover: '↩', roam: '👀', storm: '🌪', bonus: '✨' };
 const _aiv = new THREE.Vector3();
 
 class BotBrain {
@@ -205,6 +205,208 @@ class BotBrain {
       if (this.stuckTimer > 1.3) { this.stuckTimer = 0; this.reverseTimer = 1.1; this.stuckCount = (this.stuckCount || 0) + 1; if (this.stuckCount > 3) { this.stuckCount = 0; car.recover(false); } }
     } else { this.stuckTimer = Math.max(0, this.stuckTimer - dt); if (v > 8) this.stuckCount = 0; }
     if (along < -0.2 && v < 10) { steer = alpha > 0 ? 1 : -1; throttle = 0.7; }
+    return { throttle, brake, steer, handbrake, turbo };
+  }
+}
+
+// =====================================================================
+//  AI for «Зимова Арена»: target selection, intercept & side-ram aiming,
+//  wall / storm / obstacle avoidance, ramp runs, handbrake turns
+// =====================================================================
+class ArenaBrain {
+  constructor(car, prof) { this.car = car; this.prof = prof; this.reset(); }
+  reset() {
+    this.goal = 'roam'; this.target = null; this.goalScore = 0;
+    this.thinkTimer = Math.random() * 0.3; this.stuckTimer = 0; this.reverseTimer = 0; this.stuckCount = 0; this.grudge = {};
+    this.wobblePhase = Math.random() * 10; this.roamDir = Math.random() < 0.5 ? 1 : -1; this.rampPhase = 0; this.lastSteer = 0;
+    this.orbitTimer = 0; this.runup = 0; this.runX = 0; this.runZ = 0;
+  }
+  onHit(attacker, dmg) { this.grudge[attacker.id] = (this.grudge[attacker.id] || 0) + dmg * this.prof.grudge; }
+  dist(x, z) { return Math.hypot(x - this.car.pos.x, z - this.car.pos.z); }
+
+  think() {
+    const car = this.car, P = this.prof, dc = DIFFICULTY[SETTINGS.difficulty];
+    let best = 'roam', bestU = 0.32, bestT = null;
+    const cur = (g, t) => (g === this.goal && t === this.target) ? 0.2 : 0;
+    const safeR = STATE.stormR || ARENA.wallR;
+    const inSafe = (x, z) => Math.hypot(x - ARENA.cx, z - ARENA.cz) < safeR - 4;
+    // survive: repair / armour
+    if (car.hp < 45) for (const b of bonuses) {
+      if (!b.active || (b.def.type !== 'repair' && b.def.type !== 'armor') || !inSafe(b.x, b.z)) continue;
+      const u = 1.2 + (45 - car.hp) / 45 * 1.6 - this.dist(b.x, b.z) / 120 + cur('survive', b);
+      if (u > bestU) { bestU = u; best = 'survive'; bestT = b; }
+    }
+    // attack
+    const leaderPts = Math.max(...allRacers.map(r => r.totalPoints));
+    const styleK = (P.style === 'берсерк' || P.style === 'мисливець') ? 1.25 : 1;
+    const opening = STATE.elapsed < 5; // first seconds: spread out and grab pick-ups instead of a head-on pile-up
+    for (const o of allRacers) {
+      if (o === car || !o.alive || opening) continue;
+      const d = this.dist(o.pos.x, o.pos.z);
+      let sc = P.agg * dc.aggMul * styleK * 1.15;
+      sc *= 1 + (o.hp < 40 ? 0.7 : 0) + (car.ramTimer > 0 ? 0.8 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.15 : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
+      sc /= 1 + d / 45;
+      if (car.hp < 35 && car.armorTimer <= 0) sc *= 0.45;
+      if (o.armorTimer > 0) sc *= 0.35;
+      if (o.ramTimer > 0 && car.ramTimer <= 0) sc *= 0.6;
+      // don't all pile on the same car (unless it is nearly dead)
+      let hunters = 0; for (const h of allRacers) if (h !== car && h.brain && h.brain.goal === 'attack' && h.brain.target === o) hunters++;
+      if (o.hp > 30) sc /= 1 + hunters * 0.4;
+      sc += cur('attack', o);
+      if (sc > 0.3 && sc > bestU) { bestU = sc; best = 'attack'; bestT = o; }
+    }
+    // chips
+    for (const c of chips) {
+      if (!c.active || c.isMega || c.vy || !inSafe(c.x, c.z)) continue;
+      const d = this.dist(c.x, c.z); if (d > 50) continue;
+      const u = P.chipBias * 0.8 * (1 - d / 65) + cur('chip', c);
+      if (u > bestU) { bestU = u; best = 'chip'; bestT = c; }
+    }
+    // offensive pick-ups when healthy
+    if (car.hp >= 45) for (const b of bonuses) {
+      if (!b.active || !inSafe(b.x, b.z)) continue;
+      const want = b.def.type === 'ram' ? 0.5 + P.agg * 0.4 : b.def.type === 'turbo' ? (car.turbo < 40 ? 0.55 : 0.2) : b.def.type === 'armor' ? 0.45 : 0.15;
+      const u = want * (1 - this.dist(b.x, b.z) / 70) + cur('bonus', b);
+      if (u > bestU) { bestU = u; best = 'bonus'; bestT = b; }
+    }
+    // ramp runs for the mega chips
+    for (const r of ARENA_RAMPS) {
+      if (!inSafe(r.x, r.z)) continue;
+      const mega = chips.find(c => c.isMega && c.rampRef === r && c.active);
+      const u = P.rampBias * 0.75 + (mega ? 0.25 : -0.2) - this.dist(r.x, r.z) / 140 + cur('ramp', r);
+      if (u > bestU) { bestU = u; best = 'ramp'; bestT = r; }
+    }
+    if (best !== this.goal || bestT !== this.target) this.rampPhase = 0;
+    this.goal = best; this.target = bestT; this.goalScore = bestU;
+  }
+
+  drive(dt) {
+    const car = this.car, P = this.prof, dc = DIFFICULTY[SETTINGS.difficulty];
+    this.thinkTimer -= dt;
+    if (this.thinkTimer <= 0) { this.thinkTimer = 0.2 + dc.reaction * 0.7 + Math.random() * 0.1; this.think(); }
+    const F = car._F, S = car._S, v = car.speed, px = car.pos.x, pz = car.pos.z;
+    const C = ARENA, safeR = STATE.stormR || C.wallR;
+    let tx, tz, vt = 26, t = this.target, aim = null, launching = false;
+
+    if (this.goal === 'attack' && t && t.alive && this.runup > 0) {
+      // too close and too sideways to hit: drive off to gain a run-up, then charge again
+      this.runup -= dt; tx = this.runX; tz = this.runZ; vt = 30;
+    } else if (this.goal === 'attack' && t && t.alive) {
+      aim = t;
+      const d = this.dist(t.pos.x, t.pos.z);
+      const relA = Math.abs(Math.atan2((t.pos.x - px) * S.x + (t.pos.z - pz) * S.z, (t.pos.x - px) * F.x + (t.pos.z - pz) * F.z));
+      if (d < 22 && relA > 0.75) this.orbitTimer += dt; else this.orbitTimer = Math.max(0, this.orbitTimer - dt * 2);
+      if (this.orbitTimer > 1.6 || (d < 9 && relA > 1.6 && v < 6)) {
+        this.orbitTimer = 0; this.runup = 1.3 + Math.random() * 0.5;
+        const ax = px - t.pos.x, az = pz - t.pos.z, al = Math.hypot(ax, az) || 1;
+        // away from the target, bent toward the arena centre so we don't run into the wall
+        let rx = px + ax / al * 26, rz = pz + az / al * 26;
+        rx = lerp(rx, C.cx, 0.35); rz = lerp(rz, C.cz, 0.35);
+        this.runX = rx; this.runZ = rz;
+      }
+      const closing = Math.max(8, v + 4);
+      const lead = clamp(d / closing, 0, 1.4) * (0.6 + P.skill * 0.4);
+      tx = t.pos.x + t.vel.x * lead; tz = t.pos.z + t.vel.z * lead;
+      // aim at the side door: maximum damage, minimum recoil
+      const sideSign = Math.sign((px - t.pos.x) * t._S.x + (pz - t.pos.z) * t._S.z) || 1;
+      const sideW = d > 8 ? 1.4 : 0.6;
+      tx += t._S.x * sideSign * sideW; tz += t._S.z * sideSign * sideW;
+      vt = 48;
+    } else if ((this.goal === 'survive' || this.goal === 'chip' || this.goal === 'bonus') && t) {
+      if (!t.active) { this.thinkTimer = 0; }
+      tx = t.x; tz = t.z;
+      const d = this.dist(tx, tz); vt = d < 14 ? 16 + d : 34;
+    } else if (this.goal === 'ramp' && t) {
+      const fx = t.sin, fz = t.cos, back = t.len * 0.5 + 18;
+      const ex = t.x - fx * back, ez = t.z - fz * back;
+      const align = F.x * fx + F.z * fz;
+      const toRamp = (t.x - px) * fx + (t.z - pz) * fz, latOff = Math.abs((px - t.x) * fz - (pz - t.z) * fx);
+      if (this.rampPhase === 0) {
+        tx = ex; tz = ez; vt = 24;
+        if (this.dist(ex, ez) < 7) this.rampPhase = 1;
+      }
+      if (this.rampPhase === 1) {
+        tx = t.x + fx * 25; tz = t.z + fz * 25; vt = 50; launching = true;
+        if (toRamp < -t.len * 0.5 - 3 || latOff > 7 || (align < 0.5 && toRamp > 4)) { this.rampPhase = 0; this.thinkTimer = Math.min(this.thinkTimer, 0.6); if (toRamp < -t.len) this.thinkTimer = 0; }
+      }
+    } else {
+      // roam: cruise along a ring, scanning for prey
+      const a = Math.atan2(pz - C.cz, px - C.cx) + 0.55 * this.roamDir, rr = clamp(safeR - 14, 16, 30);
+      tx = C.cx + Math.cos(a) * rr; tz = C.cz + Math.sin(a) * rr; vt = 24;
+    }
+
+    // keep goals inside the safe zone
+    { const dx = tx - C.cx, dz = tz - C.cz, r = Math.hypot(dx, dz), lim = Math.min(C.wallR - 5, safeR - 5);
+      if (r > lim) { tx = C.cx + dx / r * lim; tz = C.cz + dz / r * lim; } }
+    const myR = Math.hypot(px - C.cx, pz - C.cz);
+    if (myR > safeR - 2) { tx = C.cx; tz = C.cz; vt = 40; this.goal = 'storm'; this.thinkTimer = Math.max(this.thinkTimer, 0.4); }
+
+    // wall avoidance: look ahead along the velocity
+    const look = clamp(v * 0.75, 4, 26);
+    const ax = px + (v > 3 ? car.vel.x / v : F.x) * look, az = pz + (v > 3 ? car.vel.z / v : F.z) * look;
+    const ar = Math.hypot(ax - C.cx, az - C.cz), wallLim = C.wallR - 6;
+    if (ar > wallLim && !aim) { const k = clamp((ar - wallLim) / 8, 0, 0.85); tx = lerp(tx, C.cx, k); tz = lerp(tz, C.cz, k); }
+    const radialV = ((px - C.cx) * car.vel.x + (pz - C.cz) * car.vel.z) / Math.max(1, myR);
+    if (myR > C.wallR - 12 && radialV > 9 && !aim) vt = Math.min(vt, 20);
+
+    // local frame towards the goal
+    let dxg = tx - px, dzg = tz - pz;
+    const fwd = dxg * F.x + dzg * F.z, lat = dxg * S.x + dzg * S.z;
+    let alpha = Math.atan2(lat, fwd);
+    const Ld = Math.max(5, Math.hypot(dxg, dzg));
+
+    // obstacle avoidance (wrecks, ramp sides, other cars that are not the target)
+    let bias = 0;
+    const avoid = (ox, oz, rad, w) => {
+      const rx = ox - px, rz = oz - pz, ahead = rx * F.x + rz * F.z;
+      if (ahead < 0 || ahead > 24) return;
+      const side = rx * S.x + rz * S.z, m = rad + car.halfW + 1.1;
+      if (Math.abs(side) > m) return;
+      bias += -(Math.sign(side) || 1) * w * (1 - ahead / 26) * (1 - Math.abs(side) / m * 0.5);
+    };
+    for (const o of allRacers) { if (o === car || o === aim) continue; if (!o.alive) avoid(o.pos.x, o.pos.z, 2.6, 1.4); else if (this.goal !== 'attack') avoid(o.pos.x, o.pos.z, 2.0, 0.5); }
+    for (const r of ARENA_RAMPS) {
+      if (launching && r === t) continue;
+      // treat the ramp as three circles along its axis (solid walls)
+      for (const k of [-0.33, 0, 0.33]) avoid(r.x + r.sin * r.len * k, r.z + r.cos * r.len * k, r.wid * 0.5, 1.2);
+    }
+
+    // speed: corner limit from the pursuit arc, then personality & difficulty
+    const R = Ld / Math.max(0.05, 2 * Math.abs(Math.sin(alpha)));
+    vt = Math.min(vt, Math.sqrt(10.5 * R) + 4);
+    // and slow enough that the speed-sensitive steering lock can still make the arc
+    const wb0 = 2.64 * car.cls.scale, needLock = Math.atan(wb0 / Math.max(1, R));
+    if (Math.abs(alpha) < 1.25) vt = Math.min(vt, Math.max(7, (0.6 * car.cls.steer / Math.max(0.05, needLock) - 1) / 0.085));
+    vt *= dc.pace * (0.9 + P.skill * 0.1) * Math.sqrt(car.cls.top / 44.5);
+
+    // steering: pure pursuit + bias + yaw damping
+    const wb = 2.64 * car.cls.scale, maxLock = maxSteerLock(car);
+    let steer = Math.atan(2 * wb * Math.sin(alpha) / Ld) / maxLock + bias;
+    steer -= car.ang.dot(car._U) * 0.08;
+    this.wobblePhase += dt * 1.7; steer += Math.sin(this.wobblePhase) * (1 - P.skill) * 0.5;
+    steer = clamp(steer, -1, 1);
+
+    let throttle = 0, brake = 0, handbrake = false, turbo = false;
+    if (v < vt - 0.5) throttle = 1; else if (v > vt + 2) brake = clamp((v - vt) / 8, 0.2, 1); else throttle = 0.45;
+    // goal behind: handbrake turn when fast, full lock when slow
+    if (Math.abs(alpha) > 1.25) {
+      steer = Math.sign(alpha);
+      if (v > 11) { handbrake = true; throttle = 0.35; brake = 0; } else { throttle = 0.85; brake = 0; }
+    }
+    const rearSlip = (car.wheelState[2].slip + car.wheelState[3].slip) * 0.5;
+    if (rearSlip > 0.7 && throttle > 0 && !handbrake) throttle = 0.6;
+    if (aim && car.turbo > 30 && Math.abs(alpha) < 0.14 && this.dist(aim.pos.x, aim.pos.z) < 34) turbo = true;
+    if (launching && car.turbo > 15 && Math.abs(alpha) < 0.12 && v < 34) turbo = true;
+
+    // stuck: back off with opposite lock
+    if (this.reverseTimer > 0) {
+      this.reverseTimer -= dt;
+      return { throttle: 0, brake: 1, steer: -Math.sign(alpha || 1), handbrake: false, turbo: false };
+    }
+    if (STATE.phase === 'racing' && v < 2.2 && throttle > 0) {
+      this.stuckTimer += dt;
+      if (this.stuckTimer > 1.1) { this.stuckTimer = 0; this.reverseTimer = 0.9; this.stuckCount++; if (this.stuckCount > 3) { this.stuckCount = 0; car.recover(false); } }
+    } else { this.stuckTimer = Math.max(0, this.stuckTimer - dt); if (v > 8) this.stuckCount = 0; }
     return { throttle, brake, steer, handbrake, turbo };
   }
 }

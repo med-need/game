@@ -14,7 +14,7 @@ function spawnChip(x, y, z, points, trackIdx, lat, dropped, respawnable, rampRef
   mesh.position.set(x, y, z); mesh.castShadow = true; scene.add(mesh);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: isMega ? 0xff7a2a : 0xffc940, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
   glow.scale.setScalar(isMega ? 5 : 3.2); mesh.add(glow);
-  const q = queryTrack(x, z, trackIdx, _tqT);
+  const q = MODE === 'arena' ? { idx: 0, lateral: 0 } : queryTrack(x, z, trackIdx, _tqT);
   chips.push({ mesh, x, y, z, baseY: y, points, trackIdx: q.idx, lat: q.lateral, isMega, rampRef,
     vx: dropped ? (Math.random() - 0.5) * 10 : 0, vy: dropped ? 6.5 : 0, vz: dropped ? (Math.random() - 0.5) * 10 : 0,
     active: true, respawnTimer: 0, respawnable: !!respawnable, bob: Math.random() * 6.28 });
@@ -25,9 +25,43 @@ const BONUS_DEFS = [
   { type: 'turbo', name: 'ТУРБО', color: 0xff8a3d, icon: '⚡' },
   { type: 'ram', name: 'ТАРАН', color: 0xef4444, icon: '💥' }
 ];
-function initTrackPickups() {
+function clearPickups() {
   while (chips.length) scene.remove(chips.pop().mesh);
   while (bonuses.length) scene.remove(bonuses.pop().grp);
+}
+function spawnBonus(x, y, z, def, trackIdx, lat) {
+  const grp = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.05, 0), new THREE.MeshStandardMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 1.4, roughness: 0.15, metalness: 0.3, flatShading: true }));
+  core.castShadow = true;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.09, 8, 32), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending }));
+  ring.rotation.x = Math.PI / 2;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: def.color, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })); glow.scale.setScalar(5);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.4, 6, 16, 1, true), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 1.6;
+  grp.add(core, ring, glow, beam); grp.position.set(x, y, z); scene.add(grp);
+  bonuses.push({ grp, core, ring, def, x, y, z, trackIdx, lat, active: true, respawnTimer: 0, bob: Math.random() * 6.28 });
+}
+function initPickups() { if (MODE === 'arena') initArenaPickups(); else initTrackPickups(); }
+function initArenaPickups() {
+  clearPickups();
+  ARENA_RAMPS.forEach(r => {
+    const d = r.len * 0.5 + 9;
+    spawnChip(r.x + r.sin * d, r.h + 2.6, r.z + r.cos * d, PTS.mega, 0, 0, false, true, r);
+  });
+  for (let i = 0; i < 10; i++) {
+    const a = (i * 36 + 8) * Math.PI / 180, rr = i % 2 ? 40 : 17;
+    const x = ARENA.cx + Math.cos(a) * rr, z = ARENA.cz + Math.sin(a) * rr;
+    spawnChip(x, arenaFloorH(x, z) + 1.15, z, PTS.chip, 0, 0, false, true);
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = (i * 60 + 35) * Math.PI / 180, rr = i % 2 ? 34 : 46;
+    const x = ARENA.cx + Math.cos(a) * rr, z = ARENA.cz + Math.sin(a) * rr;
+    spawnBonus(x, arenaFloorH(x, z) + 1.4, z, BONUS_DEFS[[1, 0, 3, 2, 1, 3][i]], 0, 0);
+  }
+  spawnBonus(ARENA.cx, 1.4, ARENA.cz, BONUS_DEFS[1], 0, 0); // repair on the ice: risky to grab
+}
+function initTrackPickups() {
+  clearPickups();
   RAMPS.forEach(r => {
     // mega chip floats where a good jump peaks: beyond the lip
     const fwdX = Math.sin(r.yaw), fwdZ = Math.cos(r.yaw);
@@ -43,17 +77,7 @@ function initTrackPickups() {
   for (let i = 0; i < 8; i++) {
     const idx = (i * 60 + 44) % TRACK_SAMPLES, lat = i % 2 === 0 ? -5.2 : 5.2;
     const p = trackPoints[idx], r = trackRights[idx], def = BONUS_DEFS[i % 4];
-    const x = p.x + r.x * lat, z = p.z + r.z * lat;
-    const grp = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.05, 0), new THREE.MeshStandardMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 1.4, roughness: 0.15, metalness: 0.3, flatShading: true }));
-    core.castShadow = true;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.09, 8, 32), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending }));
-    ring.rotation.x = Math.PI / 2;
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: def.color, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })); glow.scale.setScalar(5);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.4, 6, 16, 1, true), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    beam.position.y = 1.6;
-    grp.add(core, ring, glow, beam); grp.position.set(x, p.y + 1.4, z); scene.add(grp);
-    bonuses.push({ grp, core, ring, def, x, y: p.y + 1.4, z, trackIdx: idx, lat, active: true, respawnTimer: 0, bob: Math.random() * 6.28 });
+    spawnBonus(p.x + r.x * lat, p.y + 1.4, p.z + r.z * lat, def, idx, lat);
   }
 }
 function updatePickups(dt) {
@@ -240,14 +264,29 @@ function resolveCollisions() {
 //  HUD
 // =====================================================================
 const mmCanvas = $('minimap-canvas'), mmCtx = mmCanvas.getContext('2d');
-const mmBounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
-trackPoints.forEach(p => { mmBounds.minX = Math.min(mmBounds.minX, p.x); mmBounds.maxX = Math.max(mmBounds.maxX, p.x); mmBounds.minZ = Math.min(mmBounds.minZ, p.z); mmBounds.maxZ = Math.max(mmBounds.maxZ, p.z); });
-const mmScale = Math.min(220 / (mmBounds.maxX - mmBounds.minX), 220 / (mmBounds.maxZ - mmBounds.minZ));
-const mmOX = (300 - (mmBounds.maxX - mmBounds.minX) * mmScale) / 2, mmOZ = (300 - (mmBounds.maxZ - mmBounds.minZ) * mmScale) / 2;
+let mmBounds, mmScale, mmOX, mmOZ;
 const mmX = (x) => mmOX + (x - mmBounds.minX) * mmScale, mmY = (z) => mmOZ + (z - mmBounds.minZ) * mmScale;
 const mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = 300;
-{
-  const c = mmBase.getContext('2d');
+function buildMinimapBase() {
+  const c = mmBase.getContext('2d'); c.clearRect(0, 0, 300, 300);
+  if (MODE === 'arena') {
+    const R = ARENA.wallR + 1;
+    mmBounds = { minX: ARENA.cx - R, maxX: ARENA.cx + R, minZ: ARENA.cz - R, maxZ: ARENA.cz + R };
+    mmScale = 250 / (2 * R); mmOX = mmOZ = 25;
+    const cx = mmX(ARENA.cx), cy = mmY(ARENA.cz);
+    c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.arc(cx, cy, R * mmScale + 5, 0, 6.28); c.fill();
+    c.fillStyle = 'rgba(226,240,255,0.85)'; c.beginPath(); c.arc(cx, cy, ARENA.wallR * mmScale, 0, 6.28); c.fill();
+    c.strokeStyle = 'rgba(220,38,38,0.7)'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, ARENA.flatR * mmScale, 0, 6.28); c.stroke();
+    c.fillStyle = 'rgba(56,189,248,0.75)'; c.beginPath(); c.arc(cx, cy, ARENA.iceR * mmScale, 0, 6.28); c.fill();
+    ARENA_DRIFTS.forEach(d => { c.fillStyle = 'rgba(255,255,255,0.95)'; c.beginPath(); c.arc(mmX(d.x), mmY(d.z), d.rad * mmScale * 0.9, 0, 6.28); c.fill(); c.strokeStyle = 'rgba(148,163,184,0.7)'; c.lineWidth = 1; c.stroke(); });
+    ARENA_RAMPS.forEach(r => { c.save(); c.translate(mmX(r.x), mmY(r.z)); c.rotate(-r.yaw); c.fillStyle = '#facc15'; c.fillRect(-r.wid * mmScale / 2, -r.len * mmScale / 2, r.wid * mmScale, r.len * mmScale); c.restore(); });
+    return;
+  }
+  mmBounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  trackPoints.forEach(p => { mmBounds.minX = Math.min(mmBounds.minX, p.x); mmBounds.maxX = Math.max(mmBounds.maxX, p.x); mmBounds.minZ = Math.min(mmBounds.minZ, p.z); mmBounds.maxZ = Math.max(mmBounds.maxZ, p.z); });
+  mmScale = Math.min(220 / (mmBounds.maxX - mmBounds.minX), 220 / (mmBounds.maxZ - mmBounds.minZ));
+  mmOX = (300 - (mmBounds.maxX - mmBounds.minX) * mmScale) / 2; mmOZ = (300 - (mmBounds.maxZ - mmBounds.minZ) * mmScale) / 2;
+  {
   const path = () => { c.beginPath(); for (let i = 0; i <= TRACK_SAMPLES; i += 3) { const p = trackPoints[i % TRACK_SAMPLES]; i ? c.lineTo(mmX(p.x), mmY(p.z)) : c.moveTo(mmX(p.x), mmY(p.z)); } c.closePath(); };
   path(); c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = 16; c.lineJoin = 'round'; c.stroke();
   path(); c.strokeStyle = 'rgba(226,240,255,0.85)'; c.lineWidth = 10; c.stroke();
@@ -256,8 +295,11 @@ const mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = 
   const p0 = trackPoints[0], r0 = trackRights[0];
   c.strokeStyle = '#111827'; c.lineWidth = 4; c.beginPath(); c.moveTo(mmX(p0.x - r0.x * 8), mmY(p0.z - r0.z * 8)); c.lineTo(mmX(p0.x + r0.x * 8), mmY(p0.z + r0.z * 8)); c.stroke();
 }
+}
 function drawMinimap() {
   mmCtx.clearRect(0, 0, 300, 300); mmCtx.drawImage(mmBase, 0, 0);
+  if (MODE === 'arena' && STATE.stormR < ARENA.wallR) { mmCtx.strokeStyle = '#ef4444'; mmCtx.lineWidth = 3; mmCtx.setLineDash([6, 4]); mmCtx.beginPath(); mmCtx.arc(mmX(ARENA.cx), mmY(ARENA.cz), STATE.stormR * mmScale, 0, 6.28); mmCtx.stroke(); mmCtx.setLineDash([]); }
+  for (const c of chips) { if (!c.active || MODE !== 'arena') continue; mmCtx.fillStyle = c.isMega ? '#ff8a3d' : '#facc15'; mmCtx.beginPath(); mmCtx.arc(mmX(c.x), mmY(c.z), 2.5, 0, 6.28); mmCtx.fill(); }
   for (const b of bonuses) { if (!b.active) continue; mmCtx.fillStyle = '#' + b.def.color.toString(16).padStart(6, '0'); mmCtx.beginPath(); mmCtx.arc(mmX(b.x), mmY(b.z), 4, 0, 6.28); mmCtx.fill(); }
   for (let i = 1; i < allRacers.length; i++) {
     const r = allRacers[i], x = mmX(r.pos.x), y = mmY(r.pos.z);
@@ -271,16 +313,21 @@ function drawMinimap() {
   }
 }
 const el = {};
-['hud-lap', 'hud-pos', 'hud-alive', 'hud-points', 'hud-lb', 'hud-hp', 'turbo-bar-fill', 'speed-value', 'rpm-arc', 'active-bonuses', 'hud-time', 'hud-laptime', 'hud-best', 'gear', 'wrong-way'].forEach(id => el[id] = $(id));
+['hud-lap', 'hud-pos', 'hud-alive', 'hud-points', 'hud-lb', 'hud-hp', 'turbo-bar-fill', 'speed-value', 'rpm-arc', 'active-bonuses', 'hud-time', 'hud-laptime', 'hud-best', 'gear', 'wrong-way', 'storm-warn'].forEach(id => el[id] = $(id));
 const schZones = { front: $('sch-z-front'), rear: $('sch-z-rear'), left: $('sch-z-left'), right: $('sch-z-right') };
 const schWheels = { fl: $('sch-w-fl'), fr: $('sch-w-fr'), rl: $('sch-w-rl'), rr: $('sch-w-rr') };
 const zoneColor = (v) => v > 60 ? '#22c55e' : v > 30 ? '#f59e0b' : '#ef4444';
 let hudCache = {};
 function setText(e, key, v) { if (hudCache[key] !== v) { hudCache[key] = v; e.innerHTML = v; } }
-function raceOrder() { return allRacers.slice().sort((a, b) => (a.alive !== b.alive) ? (a.alive ? -1 : 1) : (a.finished !== b.finished ? (a.finished ? -1 : 1) : (a.finished ? a.finishRank - b.finishRank : b.totalProgress - a.totalProgress))); }
+function raceOrder() {
+  if (MODE === 'arena') return allRacers.slice().sort((a, b) => (a.alive !== b.alive) ? (a.alive ? -1 : 1) : (a.alive ? b.totalPoints - a.totalPoints : a.finishRank - b.finishRank));
+  return allRacers.slice().sort((a, b) => (a.alive !== b.alive) ? (a.alive ? -1 : 1) : (a.finished !== b.finished ? (a.finished ? -1 : 1) : (a.finished ? a.finishRank - b.finishRank : b.totalProgress - a.totalProgress))); }
 function updateHUD() {
-  const order = raceOrder(), alive = allRacers.filter(r => r.alive).length, pos = order.indexOf(player) + 1;
-  setText(el['hud-lap'], 'lap', `${Math.min(SETTINGS.laps, player.lap)}<span>/${SETTINGS.laps}</span>`);
+  const order = raceOrder(), alive = allRacers.filter(r => r.alive).length;
+  const arena = MODE === 'arena';
+  const pos = arena ? allRacers.slice().sort((a, b) => b.totalPoints - a.totalPoints).indexOf(player) + 1 : order.indexOf(player) + 1;
+  if (arena) { const left = Math.max(0, arenaDuration() - STATE.elapsed); setText(el['hud-lap'], 'lap', `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`); }
+  else setText(el['hud-lap'], 'lap', `${Math.min(SETTINGS.laps, player.lap)}<span>/${SETTINGS.laps}</span>`);
   setText(el['hud-pos'], 'pos', `${pos}<span>/6</span>`);
   setText(el['hud-alive'], 'alive', `${alive}<span>/6</span>`);
   setText(el['hud-points'], 'pts', String(player.totalPoints));
@@ -295,15 +342,22 @@ function updateHUD() {
   if (STATE.phase !== 'countdown' && STATE.elapsed > 1.2) $('countdown').style.display = 'none';
   if (STATE.frame % 6 === 0) {
     setText(el['hud-time'], 'time', fmtTime(STATE.elapsed) === '—' ? '0:00.0' : fmtTime(STATE.elapsed));
-    setText(el['hud-laptime'], 'lt', fmtTime(STATE.elapsed - player.lapStart) === '—' ? '0:00.0' : fmtTime(STATE.elapsed - player.lapStart));
-    setText(el['hud-best'], 'best', fmtTime(player.bestLap));
+    if (arena) {
+      const t0 = arenaDuration() * 0.25, shrinking = STATE.stormR < ARENA.wallR + 2.9;
+      setText(el['hud-laptime'], 'lt', shrinking ? `${Math.round(STATE.stormR * 2)} м` : `через ${Math.max(0, Math.ceil(t0 - STATE.elapsed))}с`);
+      setText(el['hud-best'], 'best', String(player.kos));
+    } else {
+      setText(el['hud-laptime'], 'lt', fmtTime(STATE.elapsed - player.lapStart) === '—' ? '0:00.0' : fmtTime(STATE.elapsed - player.lapStart));
+      setText(el['hud-best'], 'best', fmtTime(player.bestLap));
+    }
     for (const z in schZones) schZones[z].setAttribute('fill', zoneColor(player.zones[z]));
     for (const k in schWheels) schWheels[k].setAttribute('fill', player.model.wheels[k].attached ? '#4ade80' : '#334155');
     let bh = '';
     if (player.armorTimer > 0) bh += `<div class="bonus-pill" style="border-color:#38bdf8">🛡️ БРОНЯ ${player.armorTimer.toFixed(1)}с</div>`;
     if (player.ramTimer > 0) bh += `<div class="bonus-pill" style="border-color:#ef4444">💥 ТАРАН ${player.ramTimer.toFixed(1)}с</div>`;
     setText(el['active-bonuses'], 'bon', bh);
-    el['wrong-way'].style.display = (player.wrongWayTimer > 1.5 && player.alive && STATE.phase === 'racing') ? 'block' : 'none';
+    el['wrong-way'].style.display = (!arena && player.wrongWayTimer > 1.5 && player.alive && STATE.phase === 'racing') ? 'block' : 'none';
+    if (arena) el['storm-warn'].style.display = (player.alive && STATE.phase === 'racing' && Math.hypot(player.pos.x - ARENA.cx, player.pos.z - ARENA.cz) > STATE.stormR) ? 'block' : 'none';
   }
   if (STATE.frame % 5 === 0) drawMinimap();
   if (STATE.frame % 12 === 0) {
@@ -366,6 +420,7 @@ function buildMenu() {
   const sw = $('swatches');
   sw.innerHTML = PLAYER_COLORS.map((c, i) => `<button class="sw" data-i="${i}" style="background:linear-gradient(135deg,#${new THREE.Color(c.p).getHexString()} 55%,#${new THREE.Color(c.a).getHexString()} 55%)"></button>`).join('');
   sw.querySelectorAll('.sw').forEach(b => b.addEventListener('click', () => { SETTINGS.color = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
+  document.querySelectorAll('.mode[data-mode]').forEach(b => b.addEventListener('click', () => { if (b.dataset.mode !== MODE) setMode(b.dataset.mode); }));
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.opt;
     seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
@@ -383,6 +438,25 @@ function syncMenu() {
   document.querySelectorAll('.sw').forEach(b => b.classList.toggle('on', +b.dataset.i === SETTINGS.color));
   document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(SETTINGS[seg.dataset.opt]) === b.dataset.v)));
   $('btn-sound').textContent = SETTINGS.sound ? '🔊' : '🔇';
+  document.querySelectorAll('.mode[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === MODE));
+  $('laps-label').textContent = MODE === 'arena' ? 'Раунд, хв' : 'Кола';
+  $('btn-start-game').textContent = MODE === 'arena' ? '⚔️ НА АРЕНУ!' : '🏁 СТАРТ ЗАЇЗДУ';
+}
+// switch map + rules ('race' | 'arena')
+function setMode(m) {
+  MODE = m === 'arena' ? 'arena' : 'race'; SETTINGS.mode = MODE; saveSettings();
+  applyWorldVisibility(); clearPickups(); buildMinimapBase();
+  const lbl = (id) => el[id].previousElementSibling;
+  lbl('hud-lap').textContent = MODE === 'arena' ? 'ЗАЛИШИЛОСЬ' : 'КОЛО';
+  lbl('hud-pos').textContent = MODE === 'arena' ? 'МІСЦЕ' : 'ПОЗИЦІЯ';
+  el['hud-laptime'].previousSibling.textContent = MODE === 'arena' ? 'БУРЯ ' : 'КОЛО ';
+  el['hud-best'].previousSibling.textContent = MODE === 'arena' ? 'KO ' : 'КРАЩЕ ';
+  el['storm-warn'].style.display = 'none';
+  STATE.stormR = ARENA.wallR + 3; setStormVisual(STATE.stormR, 0);
+  clearRaceVisuals();
+  for (const r of allRacers) r.reset();
+  camInit = false;
+  syncMenu();
 }
 function showMenu() {
   STATE.phase = 'menu';
@@ -403,11 +477,15 @@ function clearRaceVisuals() {
 function startRace() {
   audio.init(); audio.resume();
   if (allRacers[0].cls !== CAR_CLASSES[SETTINGS.carClass]) rebuildPlayer();
-  clearRaceVisuals(); initTrackPickups();
+  clearRaceVisuals(); initPickups();
   ['menu', 'finish-modal', 'pause-modal', 'spectate-bar'].forEach(id => $(id).style.display = 'none');
   $('hud').style.display = 'block';
   $('touch-controls').style.display = CONFIG.isTouch ? 'block' : 'none';
-  for (const r of allRacers) { r.reset(); if (r.isPlayer) r.brain = null; r.setLights(currentTod.night); }
+  for (const r of allRacers) {
+    if (r.isPlayer) r.brain = null; else r.brain = MODE === 'arena' ? new ArenaBrain(r, r.profile) : new BotBrain(r, r.profile);
+    r.reset(); r.setLights(currentTod.night);
+  }
+  STATE.stormR = ARENA.wallR + 3; setStormVisual(STATE.stormR, 0); STATE.stormWarned = false;
   Object.assign(STATE, { phase: 'countdown', countdown: 3.4, elapsed: 0, shake: 0, leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0, accumulator: 0 });
   hudCache = {};
   $('countdown').style.display = 'flex'; lastBeep = 4;
@@ -428,19 +506,21 @@ function endRace(reason) {
   if (STATE.phase === 'finished') return;
   STATE.phase = 'finished';
   $('spectate-bar').style.display = 'none'; $('touch-controls').style.display = 'none';
-  // remaining alive racers get finish points by current order
-  allRacers.filter(r => r.alive && !r.finished).sort((a, b) => b.totalProgress - a.totalProgress).forEach(r => {
+  // remaining alive racers get finish points by current order (arena: by health left)
+  allRacers.filter(r => r.alive && !r.finished).sort((a, b) => MODE === 'arena' ? b.hp - a.hp : b.totalProgress - a.totalProgress).forEach(r => {
     STATE.finishCounter++; r.finishRank = STATE.finishCounter; r.ptsFinish += FINISH_POINTS[Math.min(5, STATE.finishCounter - 1)]; r.ptsSurvival += PTS.survive; r.finished = true;
   });
   // player autopilot after the finish
-  if (player.alive) player.brain = new BotBrain(player, { agg: 0, skill: 0.95, rampBias: 0, chipBias: 0, grudge: 0, style: 'гонщик' });
+  const autoProf = { agg: 0, skill: 0.95, rampBias: 0, chipBias: 0, grudge: 0, style: 'гонщик' };
+  if (player.alive) player.brain = MODE === 'arena' ? new ArenaBrain(player, autoProf) : new BotBrain(player, autoProf);
   const sorted = allRacers.slice().sort((a, b) => b.totalPoints - a.totalPoints);
   const won = sorted[0] === player;
-  $('finish-badge').textContent = won ? 'ЧЕМПІОН КРИЖАНОГО КІЛЬЦЯ' : 'ЗАЇЗД ЗАВЕРШЕНО';
+  $('finish-badge').textContent = won ? (MODE === 'arena' ? 'ЧЕМПІОН ЗИМОВОЇ АРЕНИ' : 'ЧЕМПІОН КРИЖАНОГО КІЛЬЦЯ') : (MODE === 'arena' ? 'РАУНД ЗАВЕРШЕНО' : 'ЗАЇЗД ЗАВЕРШЕНО');
+  $('res-col-finish').textContent = MODE === 'arena' ? 'МІСЦЕ' : 'ФІНІШ'; $('res-col-lap').textContent = MODE === 'arena' ? 'ЖИВ' : 'КОЛО';
   $('finish-badge').style.background = won ? 'var(--gold)' : 'var(--ice)';
   $('finish-title').textContent = won ? 'ПЕРЕМОГА ЗА ОЧКАМИ! 🏆' : `${sorted.indexOf(player) + 1}-Е МІСЦЕ ЗА ОЧКАМИ`;
   $('finish-reason').textContent = reason;
-  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><span style="color:${r.profile.hex}">●</span> ${r.alive ? '' : '🔥 '}${r.profile.name}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsSurvival}</td><td>${fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
+  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><span style="color:${r.profile.hex}">●</span> ${r.alive ? '' : '🔥 '}${r.profile.name}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsSurvival}</td><td>${MODE === 'arena' ? fmtTime(r.surviveTime) : fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
   setTimeout(() => { if (STATE.phase === 'finished') $('finish-modal').style.display = 'flex'; }, 1400);
   try { const best = +localStorage.getItem('zr3d2-best') || 0; if (player.totalPoints > best) localStorage.setItem('zr3d2-best', String(player.totalPoints)); } catch (e) {}
 }
@@ -595,12 +675,27 @@ function updatePerf(dt) {
   }
   fpsFrames = 0; fpsAcc = 0;
 }
+// shrinking blizzard, storm damage, round timer
+function updateArena(dt) {
+  STATE.stormR = stormRadius(STATE.elapsed);
+  for (const r of allRacers) {
+    if (!r.alive) continue;
+    const d = Math.hypot(r.pos.x - ARENA.cx, r.pos.z - ARENA.cz);
+    if (d > STATE.stormR) {
+      r.stormAcc += (6 + (d - STATE.stormR) * 0.35) * dt;
+      if (r.stormAcc >= 1.5) { r.applyDamage(['left', 'right', 'front', 'rear'][(Math.random() * 4) | 0], r.stormAcc, null, null, true); r.stormAcc = 0; }
+    }
+  }
+  if (!STATE.stormWarned && STATE.stormR < ARENA.wallR + 2.9) { STATE.stormWarned = true; showToast('🌪 ХУРТОВИНА НАСУВАЄТЬСЯ! ТРИМАЙТЕСЬ ЦЕНТРУ', 'gold'); addKillfeed('🌪 Хуртовина звужує арену', 'bonus'); }
+  if (STATE.elapsed >= arenaDuration()) endRace('Час раунду вийшов! Вижили: ' + allRacers.filter(r => r.alive).map(r => r.profile.name).join(', ') + '.');
+}
 function simStep(dt) {
   const racing = STATE.phase === 'racing';
   if (racing) {
     STATE.elapsed += dt;
     if (STATE.leaderFinishedTimer > 0) { STATE.leaderFinishedTimer -= dt; if (STATE.leaderFinishedTimer <= 0) endRace('Заїзд завершено після фінішу лідера!'); }
   }
+  if (racing && MODE === 'arena') updateArena(dt);
   const canDrive = racing || STATE.phase === 'finished';
   for (const r of allRacers) r.step(dt, canDrive);
   resolveCollisions();
@@ -634,6 +729,11 @@ function animateBody(now) {
     fxAdd.update(frameDt); fxAlpha.update(frameDt); updateShockwaves(frameDt);
     if (simActive) { updateHUD(); updatePopupsAndTags(frameDt); }
     snowMatFall.uniforms.time.value += frameDt;
+    if (MODE === 'arena' && stormMat) {
+      stormMat.uniforms.time.value += frameDt; stormMat.uniforms.night.value = currentTod.night ? 1 : 0;
+      const shrinking = STATE.stormR < ARENA.wallR + 2.9 && (STATE.phase === 'racing' || STATE.phase === 'finished');
+      setStormVisual(STATE.stormR, shrinking ? 1 : 0);
+    }
     animateCrowd(now / 1000);
   }
   audio.update(player, (STATE.phase === 'racing' || STATE.phase === 'countdown') && player.alive, frameDt);
@@ -656,14 +756,16 @@ async function boot() {
     bootProgress(0.1, 'Завантаження шрифтів…');
     await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]);
     try { await Promise.race([document.fonts.load('900 54px Unbounded'), new Promise(r => setTimeout(r, 1200))]); } catch (e) {}
-    bootProgress(0.25, 'Будуємо Крижане Кільце…'); await tick();
+    bootProgress(0.25, 'Будуємо Крижане Кільце й Арену…'); await tick();
     buildWorld();
+    buildMinimapBase();
     bootProgress(0.7, 'Готуємо машини…'); await tick();
     applyQualitySettings();
     buildRacers();
     applyTimeOfDay(SETTINGS.tod);
     setCamera(SETTINGS.camera);
     buildMenu();
+    setMode(MODE);
     bootProgress(0.9, 'Прогрів шейдерів…'); await tick();
     renderer.compile(scene, camera);
     bootProgress(1, 'Готово');
@@ -679,9 +781,9 @@ async function boot() {
 
 // debug / test hooks
 window.__zr = {
-  STATE, SETTINGS, get racers() { return allRacers; }, get player() { return player; }, startRace, endRace, showMenu,
+  STATE, SETTINGS, INPUT, get racers() { return allRacers; }, get player() { return player; }, startRace, endRace, showMenu,
   simulate(seconds) { const n = Math.round(seconds / FIXED_DT); for (let i = 0; i < n; i++) { if (STATE.phase === 'countdown') { updateCountdown(FIXED_DT); } simStep(FIXED_DT); updatePickups(FIXED_DT); } },
-  RL, TRACK_LENGTH,
+  RL, TRACK_LENGTH, ARENA, setMode, get mode() { return MODE; },
     frame(n) { let t = lastTime; window.__zrStop = false; for (let i = 0; i < (n || 1); i++) { t += 16.7; animateBody(t); } window.__zrStop = true; },
   camera, scene, renderer
 };

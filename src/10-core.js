@@ -40,13 +40,13 @@ const CAMERA_PRESETS = [
 
 const CAR_CLASSES = [
   { id: 'lynx', name: 'РИСЬ', desc: 'Легка й різка. Швидка, але крихка.',
-    mass: 1050, power: 1.10, top: 47, grip: 1.04, armor: 0.82, steer: 1.08, scale: 0.96,
+    mass: 1050, power: 1.10, accel: 9.6, top: 47, grip: 1.04, armor: 0.82, steer: 1.08, scale: 0.96,
     stats: { 'Швидкість': 92, 'Розгін': 90, 'Керованість': 88, 'Міцність': 52, 'Маса': 40 } },
   { id: 'buran', name: 'ВІХОР', desc: 'Збалансоване ралійне авто.',
-    mass: 1200, power: 1.0, top: 44.5, grip: 1.0, armor: 1.0, steer: 1.0, scale: 1.0,
+    mass: 1200, power: 1.0, accel: 8.4, top: 44.5, grip: 1.0, armor: 1.0, steer: 1.0, scale: 1.0,
     stats: { 'Швидкість': 78, 'Розгін': 76, 'Керованість': 80, 'Міцність': 72, 'Маса': 60 } },
   { id: 'mammoth', name: 'МАМОНТ', desc: 'Важкий таран. Б\'є сильно, тримає удар.',
-    mass: 1480, power: 0.95, top: 42.5, grip: 0.95, armor: 1.28, steer: 0.9, scale: 1.08,
+    mass: 1480, power: 0.90, accel: 7.3, top: 42.5, grip: 0.95, armor: 1.28, steer: 0.9, scale: 1.08,
     stats: { 'Швидкість': 66, 'Розгін': 60, 'Керованість': 62, 'Міцність': 95, 'Маса': 92 } }
 ];
 const PLAYER_COLORS = [
@@ -71,8 +71,9 @@ const DIFFICULTY = {
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
   carClass: 1, color: 0, difficulty: 'normal', laps: 3, tod: 'day', assist: 'arcade',
-  quality: 'auto', camera: 0, sound: true
+  quality: 'auto', camera: 0, sound: true, mode: 'race'
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
+let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // 'race' | 'arena'
 function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(SETTINGS)); } catch (e) {} }
 
 const CONFIG = {
