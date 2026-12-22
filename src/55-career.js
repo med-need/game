@@ -30,6 +30,7 @@ const LIVERIES = [
 
 // ---------- rivals ----------
 // style drives the AI: гонщик, мисливець, блокувальник, каскадер, берсерк, лихач, чистюля, збирач
+// cut: knows the bog road of «Веснянка»
 // love: upgrades this driver buys first. f: feminine verb forms. say: hit (you hit them), ko (they wreck you), out (you wreck them), win
 const ROSTER = [
   { id: 'ponchyk', name: 'Пончик', full: 'Тарас Гнатюк', team: 'Гаражні', cls: 1, primary: 0xf59e0b, accent: 0x7c2d12, hex: '#f59e0b', livery: 'stripe', num: 88, rating: 900, up: 0, love: 'nte',
@@ -39,19 +40,19 @@ const ROSTER = [
     agg: 0.06, skill: 0.925, rampBias: 0.15, chipBias: 0.5, grudge: 0.1, style: 'чистюля', bio: 'Їздить чисто й терпіти не може подряпин.',
     say: { hit: 'Обережно, свіжа фарба!', ko: 'Я навіть не хотіла', out: 'Грубо. Дуже грубо', win: 'Можна і без таранів' } },
   { id: 'tsap', name: 'Цап', full: 'Юрко Бойко', team: 'Роги й копита', cls: 2, primary: 0x57534e, accent: 0xfbbf24, hex: '#d6a45c', livery: 'bolt', num: 13, rating: 955, up: 1, love: 'aen',
-    agg: 0.95, skill: 0.90, rampBias: 0.3, chipBias: 0.2, grudge: 1.0, style: 'берсерк', bio: 'Спочатку б\'є, потім дивиться на трасу.',
+    cut: true, agg: 0.95, skill: 0.90, rampBias: 0.3, chipBias: 0.2, grudge: 1.0, style: 'берсерк', bio: 'Спочатку б\'є, потім дивиться на трасу.',
     say: { hit: 'О, нарешті розмова!', ko: 'Бе-е-е! Наступний', out: 'Я тебе знайду', win: 'Впертість перемагає' } },
   { id: 'forsazh', name: 'Форсаж', full: 'Діма Лис', team: 'Повний бак', cls: 0, primary: 0xec4899, accent: 0x111827, hex: '#f472b6', livery: 'bolt', num: 99, rating: 985, up: 2, love: 'ene',
     agg: 0.35, skill: 0.915, wild: 1, rampBias: 0.8, chipBias: 0.4, grudge: 0.3, style: 'лихач', bio: 'Турбо тисне завжди, навіть у повороті.',
     say: { hit: 'Не чіпай, я розганяюсь!', ko: 'Не встиг загальмувати', out: 'Я майже злетів', win: 'Гальма для слабаків!' } },
   { id: 'halya', f: true, name: 'Баба Галя', full: 'Галина Коваль', team: 'Варення Рейсинг', cls: 2, primary: 0xbe123c, accent: 0xfef3c7, hex: '#fb7185', livery: 'check', num: 70, rating: 1020, up: 2, love: 'aab',
-    agg: 0.45, skill: 0.92, rampBias: 0.1, chipBias: 0.6, grudge: 0.8, style: 'блокувальник', bio: 'Дорогою не поступається нікому.',
+    cut: true, agg: 0.45, skill: 0.92, rampBias: 0.1, chipBias: 0.6, grudge: 0.8, style: 'блокувальник', bio: 'Дорогою не поступається нікому. На болоті збирає журавлину.',
     say: { hit: 'Куди преш, онучку?', ko: 'А я казала: не лізь', out: 'От я твоїй мамі розкажу', win: 'Досвід не проп\'єш' } },
   { id: 'gudzyk', name: 'Ґудзик', full: 'Назар Петрик', team: 'Копійка до копійки', cls: 1, primary: 0x14b8a6, accent: 0xfacc15, hex: '#2dd4bf', livery: 'twin', num: 5, rating: 1060, up: 3, love: 'ntb',
     agg: 0.25, skill: 0.935, rampBias: 0.7, chipBias: 1.1, grudge: 0.3, style: 'збирач', bio: 'Жодна фішка не лишиться на снігу.',
     say: { hit: 'Віддай, це мої фішки!', ko: 'Дрібниця, а приємно', out: 'Мої заощадження!', win: 'Копійка гонку береже' } },
   { id: 'kishka', f: true, name: 'Кішка', full: 'Іра Савчук', team: 'Дев\'ять життів', cls: 0, primary: 0x111827, accent: 0xa3e635, hex: '#a3e635', livery: 'twin', num: 9, rating: 1105, up: 4, love: 'eta',
-    agg: 0.6, skill: 0.94, rampBias: 0.5, chipBias: 0.5, grudge: 0.6, style: 'мисливець', bio: 'Тихо підходить ззаду і б\'є у двері.',
+    cut: true, agg: 0.6, skill: 0.94, rampBias: 0.5, chipBias: 0.5, grudge: 0.6, style: 'мисливець', bio: 'Тихо підходить ззаду і б\'є у двері.',
     say: { hit: 'Ш-ш-ш! Пошкодуєш', ko: 'Мур. Спіймала', out: 'Ще вісім лишилось', win: 'Полювання вдалося' } },
   { id: 'skala', name: 'Скала', full: 'Остап Дорош', team: 'Карпатський граніт', cls: 2, primary: 0x15803d, accent: 0xfacc15, hex: '#22c55e', livery: 'stripe', num: 9, rating: 1160, up: 5, love: 'abt',
     agg: 0.62, skill: 0.945, rampBias: 0.25, chipBias: 0.4, grudge: 0.6, style: 'блокувальник', bio: 'Мовчить, стоїть на своєму й не дає обігнати.',
@@ -63,13 +64,13 @@ const ROSTER = [
     agg: 0.66, skill: 0.955, rampBias: 0.95, chipBias: 0.75, grudge: 0.4, style: 'каскадер', bio: 'Грає на публіку, стрибає на камеру.',
     say: { hit: 'Глядачам сподобалось!', ko: 'Оплески, будь ласка', out: 'Трюк не вдався', win: 'На біс не їжджу' } },
   { id: 'vovk', name: 'Вовк', full: 'Роман Лісовий', team: 'Зграя', cls: 0, primary: 0x475569, accent: 0xfacc15, hex: '#eab308', livery: 'twin', num: 8, rating: 1335, up: 10, love: 'eta',
-    agg: 0.62, skill: 0.965, rampBias: 0.4, chipBias: 0.55, grudge: 0.7, style: 'мисливець', bio: 'Обирає слабшого й жене до кінця.',
+    cut: true, agg: 0.62, skill: 0.965, rampBias: 0.4, chipBias: 0.55, grudge: 0.7, style: 'мисливець', bio: 'Обирає слабшого й жене до кінця. Знає всі лісові стежки.',
     say: { hit: 'Я запам\'ятав запах', ko: 'Зграя сита', out: 'Ще завию', win: 'Ліс мій' } },
   { id: 'strila', f: true, name: 'Стріла', full: 'Соломія Яр', team: 'Апекс', cls: 0, primary: 0xdc2626, accent: 0xf8fafc, hex: '#f87171', livery: 'check', num: 1, rating: 1400, up: 12, love: 'teb',
     agg: 0.15, skill: 0.98, rampBias: 0.3, chipBias: 0.5, grudge: 0.2, style: 'гонщик', bio: 'Ідеальна траєкторія, нуль зайвих рухів.',
     say: { hit: 'Зіпсував мені апекс', ko: 'Ти був на траєкторії', out: 'Це не гонка, це бійка', win: 'По секундах, як завжди' } },
   { id: 'hrizli', name: 'Грізлі', full: 'Богдан Тур', team: 'Барліг', cls: 2, primary: 0x881337, accent: 0xfacc15, hex: '#e11d48', livery: 'bolt', num: 11, rating: 1460, up: 14, love: 'aen',
-    agg: 0.95, skill: 0.965, rampBias: 0.35, chipBias: 0.3, grudge: 0.9, style: 'берсерк', bio: 'Розбудили посеред зими. Дуже сердитий.',
+    cut: true, agg: 0.95, skill: 0.965, rampBias: 0.35, chipBias: 0.3, grudge: 0.9, style: 'берсерк', bio: 'Розбудили посеред зими. Дуже сердитий.',
     say: { hit: 'Р-р-р! Тепер ти', ko: 'Ще один у барліг', out: 'Засну... і повернусь', win: 'Хто тут цар лісу?' } },
   { id: 'shtorm', name: 'Шторм', full: 'Лев Чорний', team: 'Штормове попередження', cls: 1, primary: 0x2563eb, accent: 0xf8fafc, hex: '#3b82f6', livery: 'twin', num: 7, rating: 1530, up: 16, love: 'etb',
     agg: 0.3, skill: 0.99, rampBias: 0.55, chipBias: 0.95, grudge: 0.3, style: 'гонщик', bio: 'Швидкий, холодний, помиляється раз на сезон.',
@@ -102,15 +103,17 @@ const EVENTS = [
   { id: 'e4', lg: 1, name: 'Вечірня відлига', rounds: [race('thaw', 3, 'sunset')], goal: { k: 'chips', v: 200 } },
   { id: 'e5', lg: 1, name: 'Нічне кільце', rounds: [race('ring', 3, 'night')], goal: { k: 'hp', v: 60 } },
   { id: 'e6', lg: 1, name: 'Під прожекторами', rounds: [arenaRound(3, 'night')], goal: { k: 'ko', v: 2 } },
+  { id: 'e13', lg: 1, name: 'Перші проліски', rounds: [race('spring', 3, 'day')], goal: { k: 'drift', v: 200 } },
   { id: 'c2', lg: 1, name: 'Кубок області', rounds: [race('thaw', 2, 'day'), arenaRound(2, 'sunset'), race('ring', 3, 'night')] },
   { id: 'e7', lg: 2, name: 'Болотний марафон', rounds: [race('thaw', 5, 'day')], goal: { k: 'drift', v: 400 } },
   { id: 'e8', lg: 2, name: 'Кільце на витривалість', rounds: [race('ring', 5, 'sunset')], goal: { k: 'ko', v: 1 } },
   { id: 'e9', lg: 2, name: 'Остання хуртовина', rounds: [arenaRound(3, 'day')], goal: { k: 'ko', v: 2 } },
-  { id: 'c3', lg: 2, name: 'Кубок країни', rounds: [race('ring', 3, 'day'), arenaRound(3, 'night'), race('thaw', 3, 'sunset')] },
+  { id: 'c3', lg: 2, name: 'Кубок країни', rounds: [race('spring', 3, 'day'), arenaRound(3, 'night'), race('thaw', 3, 'sunset')] },
   { id: 'e10', lg: 3, name: 'Нічна відлига', rounds: [race('thaw', 3, 'night')], goal: { k: 'hp', v: 60 } },
   { id: 'e11', lg: 3, name: 'Битва чемпіонів', rounds: [arenaRound(5, 'sunset')], goal: { k: 'ko', v: 3 } },
   { id: 'e12', lg: 3, name: 'Чистий лід', rounds: [race('ring', 3, 'day')], goal: { k: 'chips', v: 250 } },
-  { id: 'c4', lg: 3, name: 'Гран-прі Зими', rounds: [race('ring', 3, 'day'), race('thaw', 3, 'sunset'), arenaRound(3, 'night'), race('thaw', 3, 'night')] }
+  { id: 'e14', lg: 3, name: 'Прощавай, зимо', rounds: [race('spring', 5, 'sunset')], goal: { k: 'hp', v: 50 } },
+  { id: 'c4', lg: 3, name: 'Гран-прі Зими', rounds: [race('spring', 3, 'day'), race('thaw', 3, 'sunset'), arenaRound(3, 'night'), race('thaw', 3, 'night')] }
 ];
 const eventById = Object.fromEntries(EVENTS.map(e => [e.id, e]));
 const isCup = (e) => e.rounds.length > 1;
@@ -161,7 +164,8 @@ const starCount = (m) => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1);
 const totalStars = () => EVENTS.reduce((s, e) => s + starCount(CAREER.stars[e.id] || 0), 0);
 function eventLock(e) { // '' when open, otherwise the reason
   const need = LEAGUES[e.lg].need; if (totalStars() < need) return `Потрібно зірок: ${need}`;
-  if (isCup(e) && EVENTS.some(o => o.lg === e.lg && !isCup(o) && !CAREER.stars[o.id])) return 'Спершу зірка в кожному заїзді ліги';
+  const begun = CAREER.stars[e.id] || (CAREER.cup && CAREER.cup.id === e.id); // events added later do not lock a cup that is already under way
+  if (isCup(e) && !begun && EVENTS.some(o => o.lg === e.lg && !isCup(o) && !CAREER.stars[o.id])) return 'Спершу зірка в кожному заїзді ліги';
   return '';
 }
 function standings(prev) { // everyone in the league by rating, the player has id null

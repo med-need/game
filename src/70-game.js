@@ -17,7 +17,7 @@ function spawnChip(x, y, z, points, trackIdx, lat, dropped, respawnable, rampRef
   const q = MODE === 'arena' ? { idx: 0, lateral: 0 } : queryTrack(x, z, trackIdx, _tqT);
   chips.push({ mesh, x, y, z, baseY: y, points, trackIdx: q.idx, lat: q.lateral, isMega, rampRef,
     vx: dropped ? (Math.random() - 0.5) * 10 : 0, vy: dropped ? 6.5 : 0, vz: dropped ? (Math.random() - 0.5) * 10 : 0,
-    active: true, respawnTimer: 0, respawnable: !!respawnable, bob: Math.random() * 6.28 });
+    cut: !!q.cut, active: true, respawnTimer: 0, respawnable: !!respawnable, bob: Math.random() * 6.28 });
 }
 const BONUS_DEFS = [
   { type: 'armor', name: 'Броня', color: 0x38bdf8, icon: '🛡️' },
@@ -74,6 +74,7 @@ function initTrackPickups() {
     const lat = ((i % 3) - 1) * 5.5, p = trackPoints[idx], r = trackRights[idx];
     spawnChip(p.x + r.x * lat, p.y + 1.15, p.z + r.z * lat, PTS.chip, idx, lat, false, true);
   }
+  if (TRACK.cut) for (const f of [0.3, 0.52, 0.74]) { const C = TRACK.cut, p = C.points[Math.round(f * C.n)]; spawnChip(p.x, p.y + 1.15, p.z, PTS.chip, 0, 0, false, true); }
   for (let i = 0; i < 8; i++) {
     const idx = (i * 60 + 44) % TRACK_SAMPLES, lat = i % 2 === 0 ? -5.2 : 5.2;
     const p = trackPoints[idx], r = trackRights[idx], def = BONUS_DEFS[i % 4];
@@ -289,6 +290,10 @@ function buildMinimapBase() {
   mmOX = (300 - (mmBounds.maxX - mmBounds.minX) * mmScale) / 2; mmOZ = (300 - (mmBounds.maxZ - mmBounds.minZ) * mmScale) / 2;
   {
   const path = () => { c.beginPath(); for (let i = 0; i <= TRACK_SAMPLES; i += 3) { const p = trackPoints[i % TRACK_SAMPLES]; i ? c.lineTo(mmX(p.x), mmY(p.z)) : c.moveTo(mmX(p.x), mmY(p.z)); } c.closePath(); };
+  if (TRACK.cut && SETTINGS.cutFound) { // shown once the player has driven it
+    const C = TRACK.cut; c.beginPath(); for (let i = 0; i <= C.n; i += 4) { const p = C.points[i]; i ? c.lineTo(mmX(p.x), mmY(p.z)) : c.moveTo(mmX(p.x), mmY(p.z)); }
+    c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = 9; c.stroke(); c.strokeStyle = SURF[MUD].color; c.lineWidth = 5; c.stroke();
+  }
   path(); c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = 16; c.lineJoin = 'round'; c.stroke();
   path(); c.strokeStyle = 'rgba(226,240,255,0.85)'; c.lineWidth = 10; c.stroke();
   if (TRACK.map) { // stretches in the colours of their surface
@@ -504,7 +509,7 @@ function showMenu() {
 //  GAME FLOW
 // =====================================================================
 function clearRaceVisuals() {
-  clearDebris(); resetFireLights(); clearSkids(); fxAdd.clear(); fxAlpha.clear();
+  clearDebris(); resetFireLights(); clearSkids(); resetBarrier(); resetReeds(); fxAdd.clear(); fxAlpha.clear();
   $('killfeed').innerHTML = ''; dmgPopups.forEach(p => p.el.remove()); dmgPopups.length = 0;
 }
 function startRace() {
@@ -768,11 +773,12 @@ function animateBody(now) {
   if (STATE.phase !== 'paused') {
     for (const r of allRacers) r.render(alpha, frameDt);
     renderDebris(alpha, frameDt);
-    flushSkids();
+    flushSkids(); updateBarrier(frameDt); updateReeds(frameDt);
     updatePickups(simActive && STATE.phase !== 'countdown' ? frameDt : 0);
     fxAdd.update(frameDt); fxAlpha.update(frameDt); updateShockwaves(frameDt);
     if (simActive) { updateHUD(); updatePopupsAndTags(frameDt); updateRecoverButton(frameDt); }
     snowMatFall.uniforms.time.value += frameDt;
+    snowMatFall.uniforms.amount.value = MODE === 'race' && TRACK.season ? 1 - smoothstep(0.15, 0.6, TRACK.season(_camTarget.x, _camTarget.z)) : 1; // it does not snow in spring
     if (MODE === 'arena' && stormMat) {
       stormMat.uniforms.time.value += frameDt; stormMat.uniforms.night.value = currentTod.night ? 1 : 0;
       const shrinking = STATE.stormR < ARENA.wallR + 2.9 && (STATE.phase === 'racing' || STATE.phase === 'finished');

@@ -282,6 +282,27 @@ const TRACK_DEFS = {
     ice: [],
     ramps: [{ trackIdx: 32, lat: 0.0, len: 11.5, wid: 7.4, h: 2.4 }, { trackIdx: 148, lat: -2.5, len: 11.0, wid: 7.0, h: 2.2 }, { trackIdx: 362, lat: 2.0, len: 11.5, wid: 7.4, h: 2.4 }]
   },
+  // over the pass from winter into spring and back: nearly all asphalt, and a bog road through the forest that the game never mentions
+  spring: {
+    name: 'Веснянка', tension: 0.5, spring: true,
+    path: [[-110, 0, 45], [-110, 1, -50], [-92, 4, -135], [-28, 8, -178], [42, 10, -140], [108, 9, -128], [168, 7, -178], [238, 5, -150], [246, 3, -75], [212, 2, -8], [232, 1.5, 62], [288, 1, 118], [268, 1, 196], [196, 1, 222], [126, 1.5, 190], [60, 2, 172], [-6, 2, 196], [-70, 1, 186], [-108, 0, 130]],
+    // 0 = deep winter in the west, 1 = spring in the east
+    season: (x, z) => smoothstep(-35, 190, x + (vnoise(x * 0.018 + 9, z * 0.018) - 0.5) * 70),
+    zones: [
+      { surf: ASPHALT, from: 460, to: 250 }, { surf: ASPHALT, from: 230, to: 20 },
+      { surf: SNOW, from: 46, to: 78, band: [-13, -4.5] }, { surf: SNOW, from: 80, to: 100, band: [3.5, 13] },
+      { surf: ICE, at: 91, lat: -3.5, rs: 24, rl: 4 }, { surf: SNOW, from: 424, to: 448, band: [4, 13] },
+      { surf: WATER, at: 128, lat: 5.5, rs: 13, rl: 3.4 }, { surf: WATER, at: 139, lat: -5, rs: 11, rl: 3.6 }, { surf: WATER, at: 196, lat: 6, rs: 12, rl: 3 },
+      { surf: WATER, at: 352, lat: -6, rs: 12, rl: 3.2 }, { surf: WATER, at: 396, lat: 4.5, rs: 14, rl: 3.8 }, { surf: WATER, at: 412, lat: -5.5, rs: 11, rl: 3.4 },
+      { surf: GRAVEL, from: 296, to: 318, band: [-13, -5] }
+    ],
+    signs: [[ICE, 82]],
+    ice: [],
+    ramps: [{ trackIdx: 30, lat: 0, len: 11.5, wid: 7.4, h: 2.4 }, { trackIdx: 206, lat: -3, len: 11, wid: 7, h: 2.2 }, { trackIdx: 336, lat: 2, len: 11.5, wid: 7.4, h: 2.4 }],
+    // half: road; wall: log fence. The path starts and ends on the main road
+    cut: { path: [[219, -28], [206, 14], [185, 54], [179, 90], [152, 121], [130, 144], [105, 157], [86, 171], [62, 181]], half: 4.6, wall: 6.4, dip: 1.6,
+      pools: [{ at: 0.42, lat: -1.8, rs: 7, rl: 2.6 }, { at: 0.63, lat: 1.6, rs: 6, rl: 2.4 }] }
+  },
   ring: {
     name: 'Крижане Кільце', tension: 0.48,
     path: [[0, 0.0, 0], [0, 0.6, -82], [26, 2.6, -142], [88, 5.0, -152], [142, 6.0, -110], [146, 4.2, -30], [110, 2.2, 22], [144, 1.2, 88], [114, 2.6, 148], [44, 2.0, 156], [0, 0.4, 106]],
@@ -292,7 +313,7 @@ const TRACK_DEFS = {
 };
 function makeTrack(id) {
   const def = TRACK_DEFS[id], curve = new THREE.CatmullRomCurve3(def.path.map(p => new THREE.Vector3(p[0], p[1], p[2])), true, 'catmullrom', def.tension);
-  const t = { id, name: def.name, thaw: !!def.thaw, length: curve.getLength(), points: [], tangents: [], rights: [], ice: def.ice, signs: (def.signs || []).map(([surf, at]) => ({ surf, at })), group: new THREE.Group(), built: false, line: null, map: null };
+  const t = { id, name: def.name, thaw: !!def.thaw, season: def.season || null, cut: null, length: curve.getLength(), points: [], tangents: [], rights: [], ice: def.ice, signs: (def.signs || []).map(([surf, at]) => ({ surf, at })), group: new THREE.Group(), built: false, line: null, map: null };
   t.sampleLen = t.length / TRACK_SAMPLES;
   for (let i = 0; i < TRACK_SAMPLES; i++) {
     const p = curve.getPointAt(i / TRACK_SAMPLES), g = curve.getTangentAt(i / TRACK_SAMPLES), h = new THREE.Vector3(g.x, 0, g.z).normalize();
@@ -305,6 +326,7 @@ function makeTrack(id) {
     const p = t.points[sp.trackIdx], g = t.tangents[sp.trackIdx], r = t.rights[sp.trackIdx], yaw = Math.atan2(g.x, g.z);
     return { ...sp, x: p.x + r.x * sp.lat, z: p.z + r.z * sp.lat, y: p.y, yaw, cos: Math.cos(yaw), sin: Math.sin(yaw) };
   });
+  if (def.cut) t.cut = makeCut(t, def.cut);
   return t;
 }
 const TRACKS = {};
@@ -316,9 +338,20 @@ function useTrack(id) {
 }
 useTrack(SETTINGS.track);
 
-const _tq = { idx: 0, t: 0, s: 0, lateral: 0, dist: 0, y: 0, px: 0, pz: 0, rx: 0, rz: 0, tx: 0, tz: 0 };
+// cut: true on the side road; lateral, direction and px / pz then belong to the side road, idx and s are carried over to the lap
+const _tq = { idx: 0, t: 0, s: 0, lateral: 0, dist: 0, y: 0, px: 0, pz: 0, rx: 0, rz: 0, tx: 0, tz: 0, cut: false, u: 0 };
+const _cq = { ..._tq, deep: false };
 function queryTrack(x, z, hintIdx, out) {
-  const res = out || _tq;
+  const res = out || _tq, C = TRACK.cut;
+  if (C && inCutBox(C, x, z)) {
+    const c = queryCut(C, x, z, _cq);
+    if (c.dist < C.wall + (c.deep ? 3 : 0) && (c.deep || queryMain(x, z, hintIdx, res).dist > HALF_ROAD)) { for (const k in _tq) res[k] = c[k]; return res; }
+    if (!c.deep && c.dist < C.wall) return res; // already asked: on the main road, at the mouth
+  }
+  return queryMain(x, z, hintIdx, res);
+}
+function queryMain(x, z, hintIdx, res) {
+  res.cut = false;
   let best = 0, bestD2 = Infinity;
   if (hintIdx >= 0) {
     for (let off = -22; off <= 22; off++) {
@@ -351,6 +384,70 @@ function queryTrack(x, z, hintIdx, out) {
   res.dist = Math.abs(res.lateral);
   return res;
 }
+
+// ---------- Side road (cut): its own centre line inside the loop of the track ----------
+function makeCut(t, def) {
+  const curve = new THREE.CatmullRomCurve3(def.path.map(p => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5), len = curve.getLength(), n = Math.round(len / 2); // a point every 2 m
+  const C = { ...def, len, n, step: len / n, points: [], tangents: [], rights: [], s: [], clear: [], x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
+  const main = (x, z) => { // plain search: the track is not current yet
+    let b = 0, d = 1e9; for (let i = 0; i < TRACK_SAMPLES; i++) { const p = t.points[i], e = (p.x - x) ** 2 + (p.z - z) ** 2; if (e < d) { d = e; b = i; } }
+    const p = t.points[b], r = t.rights[b]; return { idx: b, lat: (x - p.x) * r.x + (z - p.z) * r.z };
+  };
+  for (let i = 0; i <= n; i++) {
+    const p = curve.getPointAt(i / n), g = curve.getTangentAt(i / n), h = new THREE.Vector3(g.x, 0, g.z).normalize(), m = main(p.x, p.z);
+    C.points.push(p); C.tangents.push(h); C.rights.push(new THREE.Vector3(-h.z, 0, h.x)); C.s.push(m.idx); C.clear.push(Math.abs(m.lat)); p.y = t.points[m.idx].y;
+    C.x0 = Math.min(C.x0, p.x - 24); C.x1 = Math.max(C.x1, p.x + 24); C.z0 = Math.min(C.z0, p.z - 24); C.z1 = Math.max(C.z1, p.z + 24);
+  }
+  // a..b: the part that is well away from the main road; there the lap position and the height run evenly from one mouth to the other
+  let a = 0, b = n; while (C.clear[a] < BARRIER_LAT + C.wall + 6) a++; while (C.clear[b] < BARRIER_LAT + C.wall + 6) b--;
+  C.a = a; C.b = b; const ya = C.points[a].y, yb = C.points[b].y;
+  C.in = 0; while (C.clear[C.in] < HALF_ROAD) C.in++; C.out = n; while (C.clear[C.out] < HALF_ROAD) C.out--; // the mouths
+  for (let i = a; i <= b; i++) { const f = (i - a) / (b - a); C.s[i] = lerp(C.s[a], C.s[b], f); C.points[i].y = lerp(ya, yb, f) - Math.sin(f * Math.PI) * def.dip; }
+  C.i0 = Math.round(C.s[0]); C.i1 = Math.round(C.s[n]); C.side = Math.sign(main(C.points[C.in].x, C.points[C.in].z).lat);
+  C.lat0 = main(C.points[0].x, C.points[0].z).lat; C.lat1 = main(C.points[n].x, C.points[n].z).lat;
+  C.pools = def.pools.map(p => ({ ...p, u: p.at * len }));
+  // the four corners where the log fence meets the barrier of the main road
+  C.posts = [];
+  for (const side of [-1, 1]) for (const [i0, i1, d] of [[0, n >> 1, 1], [n, n >> 1, -1]]) for (let i = i0; i !== i1; i += d) {
+    const p = C.points[i], r = C.rights[i], x = p.x + r.x * side * (C.wall + 0.5), z = p.z + r.z * side * (C.wall + 0.5);
+    if (Math.abs(main(x, z).lat) > BARRIER_LAT + 0.5) { C.posts.push({ x, z, r: 0.75 }); break; }
+  }
+  return C;
+}
+const inCutBox = (C, x, z) => x > C.x0 && x < C.x1 && z > C.z0 && z < C.z1;
+function queryCut(C, x, z, res) {
+  const P = C.points, n = C.n; let best = 0, bd = Infinity;
+  for (let i = 0; i <= n; i += 6) { const dx = x - P[i].x, dz = z - P[i].z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = i; } }
+  for (let i = Math.max(0, best - 5), e = Math.min(n, best + 5); i <= e; i++) { const dx = x - P[i].x, dz = z - P[i].z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = i; } }
+  let i = Math.min(best, n - 1), t = 0;
+  for (let k = 0; k < 2; k++) {
+    const a = P[i], b = P[i + 1], sx = b.x - a.x, sz = b.z - a.z; t = ((x - a.x) * sx + (z - a.z) * sz) / (sx * sx + sz * sz);
+    if (t < 0 && i > 0 && k === 0) i--; else break;
+  }
+  t = clamp(t, 0, 1);
+  const a = P[i], b = P[i + 1], ta = C.tangents[i], tb = C.tangents[i + 1]; let tx = lerp(ta.x, tb.x, t), tz = lerp(ta.z, tb.z, t); const l = Math.hypot(tx, tz); tx /= l; tz /= l;
+  res.px = lerp(a.x, b.x, t); res.pz = lerp(a.z, b.z, t); res.y = lerp(a.y, b.y, t); res.tx = tx; res.tz = tz; res.rx = -tz; res.rz = tx;
+  res.lateral = (x - res.px) * res.rx + (z - res.pz) * res.rz; res.dist = Math.max(Math.abs(res.lateral), Math.hypot(x - res.px, z - res.pz)); // past the ends the distance keeps growing
+  res.u = (i + t) * C.step; res.s = lerp(C.s[i], C.s[i + 1], t); res.idx = idxWrap(Math.round(res.s)); res.t = res.s - Math.floor(res.s);
+  res.cut = true; res.deep = i >= C.a && i < C.b;
+  return res;
+}
+// ground of the side road and its mouths. m: the same point asked on the main road. Returns null where the side road changes nothing
+const _cg = { h: 0, surf: 0, edge: 0 }, _cqG = { ..._cq }, _tqM = { ..._tq };
+const cutBank = (a) => bankProfile(a * 1.7);
+function cutGround(x, z, hint) {
+  const C = TRACK.cut; if (!C || !inCutBox(C, x, z)) return null;
+  const c = queryCut(C, x, z, _cqG), ac = c.dist - C.half; if (ac > 9) return null;
+  let am = 99, y = c.y, main = 9;
+  if (!c.deep) { const m = queryMain(x, z, hint, _tqM); am = m.dist - HALF_ROAD; if (am <= 0) return null; main = bankProfile(am); y = lerp(m.y, c.y, smoothstep(0, 12, am) * smoothstep(9, 4, ac)); }
+  const bank = Math.min(main, cutBank(Math.max(0, ac)));
+  _cg.h = y + bank; _cg.edge = clamp(Math.min(am / 3.4, ac / 2), 0, 1); _cg.surf = ac <= 0 ? cutSurface(C, c.u, c.lateral, x, z) : BANK;
+  return _cg;
+}
+function cutSurface(C, u, lat, x, z) {
+  for (const p of C.pools) if (Math.hypot((u - p.u) / p.rs, (lat - p.lat) / p.rl) < 1 + (vnoise(x * 0.5, z * 0.5) - 0.5) * 0.5) return WATER;
+  return MUD;
+}
 function gridSlot(id) { const row = Math.floor(id / 3), col = id % 3; return { idx: idxWrap(-6 - row * 6 - (col === 1 ? 2 : 0)), lat: (col - 1) * 5.6, row, col }; }
 function bankProfile(a) { // a = metres beyond road edge
   if (a <= 0) return 0;
@@ -379,12 +476,16 @@ const _g = { h: 0, surf: 0, rampIdx: -1, lateral: 0, s: 0, idx: 0 };
 const _tqG = { ...(_tq) };
 function groundAt(x, z, hint, out) {
   const o = out || _g;
+  o.edge = 0.46; // how deep into the bank: 0 at the road, 1 at the barrier
   if (MODE === 'arena') return arenaGround(x, z, o);
   const q = queryTrack(x, z, hint, _tqG);
   let h = q.y; const a = q.dist - HALF_ROAD;
   o.surf = 0; o.rampIdx = -1; o.lateral = q.lateral; o.s = q.s; o.idx = q.idx;
-  if (a > 0) { h += bankProfile(a); o.surf = 2; }
+  const cg = TRACK.cut && (q.cut || a > 0) ? cutGround(x, z, hint) : null;
+  if (cg) { h = cg.h; o.surf = cg.surf; o.edge = cg.edge; }
+  else if (a > 0) { h += bankProfile(a); o.surf = BANK; o.edge = clamp(a / 3.4, 0, 1); }
   else o.surf = roadSurface(q.s, q.lateral);
+  if (o.surf === BANK && TRACK.season && TRACK.season(x, z) > 0.5) o.surf = GRASS;
   for (let i = 0; i < RAMPS.length; i++) {
     const r = RAMPS[i];
     if (Math.abs(x - r.x) > 9 || Math.abs(z - r.z) > 9) continue;
@@ -397,12 +498,18 @@ function groundAt(x, z, hint, out) {
 
 // analytic terrain (outside the road corridor)
 function terrainInfo(x, z) {
-  const q = queryTrack(x, z, -1, _tqT);
-  const a = q.dist - HALF_ROAD;
+  const q = queryMain(x, z, -1, _tqT);
+  let a = q.dist - HALF_ROAD;
   const hills = (fbm(x * 0.006, z * 0.006, 4) - 0.45) * 26 + (fbm(x * 0.02 + 7, z * 0.02 - 3, 3) - 0.5) * 5;
   const near = q.y + bankProfile(Math.max(a, 0)) - (a < 10.5 ? 0.6 : 0);
   const w = smoothstep(9, 70, a);
-  return { h: lerp(near, Math.max(near - 1, hills + q.y * 0.6), w), a };
+  let h = lerp(near, Math.max(near - 1, hills + q.y * 0.6), w);
+  const C = TRACK.cut;
+  if (C && a > 0 && inCutBox(C, x, z)) { // the forest floor comes down to the side road
+    const c = queryCut(C, x, z, _cqG), ac = c.dist - C.half;
+    if (ac < 26) { h = lerp(c.y + cutBank(Math.max(ac, 0)) - (ac < 9 ? 0.7 : 0), h, smoothstep(8, 26, ac) * smoothstep(0, 8, a) + (1 - smoothstep(0, 8, a))); a = Math.min(a, ac + 5.5); }
+  }
+  return { h, a };
 }
 const _tqT = { ...(_tq) };
 
@@ -414,6 +521,7 @@ const SNOW_TEX = createSnowTextures();
 const snowMat = new THREE.MeshStandardMaterial({ color: 0xf2f6fb, roughness: 0.82, metalness: 0, normalMap: SNOW_TEX.normal, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: SNOW_TEX.rough });
 SNOW_TEX.normal.repeat.set(60, 60); SNOW_TEX.rough.repeat.set(60, 60);
 
+const _tint = [1, 1, 1];
 function buildTerrain() {
   const SIZE = 1500, SEG = 200;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG); geo.rotateX(-Math.PI / 2);
@@ -426,6 +534,7 @@ function buildTerrain() {
     const shade = 0.94 + vnoise(x * 0.05, z * 0.05) * 0.06;
     // thaw: last year's grass shows through the snow
     const g = TRACK.thaw ? smoothstep(0.5, 0.64, fbm(x * 0.03 + 40, z * 0.03, 3)) * 0.8 * smoothstep(420, 200, Math.hypot(x - cx, z - cz)) : 0;
+    if (TRACK.season) { groundTint(x, z, _tint); colors[i * 3] = _tint[0] * shade; colors[i * 3 + 1] = _tint[1] * shade; colors[i * 3 + 2] = _tint[2] * shade; continue; }
     colors[i * 3] = lerp(shade * 0.97, 0.36, g); colors[i * 3 + 1] = lerp(shade * 0.985, 0.31, g); colors[i * 3 + 2] = lerp(shade, 0.17, g);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -477,6 +586,7 @@ function buildTrack() {
   const latsL = bankA.map(a => -(HALF_ROAD + a)).reverse(), latsR = bankA.map(a => HALF_ROAD + a);
   const hfn = (p, L, x, z, k) => {
     const a = Math.abs(L) - HALF_ROAD;
+    const cg = a > 0 ? cutGround(x, z, idxWrap(k)) : null; if (cg) return cg.h - 0.03;
     let h = p.y + bankProfile(a);
     if (a > 3.6) h += (fbm(x * 0.15, z * 0.15, 2) - 0.5) * 0.9 * smoothstep(3.6, 6, a);
     if (a >= 10.4) h = Math.max(h, terrainInfo(x, z).h + 0.05);
@@ -540,28 +650,33 @@ function buildTrack() {
 }
 const NIGHT_EMISSIVES = [];
 
+// is a point within the fence of the side road (plus a margin)
+function inCut(x, z, margin) { const C = TRACK.cut; return !!C && inCutBox(C, x, z) && queryCut(C, x, z, _cqG).dist < C.wall + margin; }
 function buildBarriersAndPoles() {
   // plastic barrier blocks (instanced, red/white)
-  const blocks = [];
+  const blocks = [], slots = new Int16Array(TRACK_SAMPLES).fill(-1); // slots: side and sample pair -> block
   for (const side of [-1, 1]) {
     for (let i = 0; i < TRACK_SAMPLES; i += 2) {
       const p = trackPoints[i], r = trackRights[i], t = trackTangents[i];
       const L = side * (BARRIER_LAT + 0.35);
-      // leave a gap at the start arch pillars
-      blocks.push({ x: p.x + r.x * L, z: p.z + r.z * L, y: p.y + bankProfile(BARRIER_LAT + 0.35 - HALF_ROAD), yaw: Math.atan2(t.x, t.z), c: blocks.length % 2 });
+      const x = p.x + r.x * L, z = p.z + r.z * L; if (inCut(x, z, 1.1)) continue; // the way into the forest is open
+      slots[(side > 0 ? 240 : 0) + i / 2] = blocks.length;
+      blocks.push({ x, z, nx: r.x * side, nz: r.z * side, push: 0, y: p.y + bankProfile(BARRIER_LAT + 0.35 - HALF_ROAD), yaw: Math.atan2(t.x, t.z), c: blocks.length % 2 });
     }
   }
   const bGeo = new THREE.BoxGeometry(0.7, 0.95, SAMPLE_LEN * 2 * 0.94);
   const bMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.0 });
   const im = new THREE.InstancedMesh(bGeo, bMat, blocks.length);
-  const o = new THREE.Object3D(), cRed = new THREE.Color(TRACK.thaw ? 0xf2a516 : 0xd9262b), cWhite = new THREE.Color(0xf4f6f8);
+  const o = new THREE.Object3D(), cRed = new THREE.Color(TRACK.thaw || TRACK.season ? 0xf2a516 : 0xd9262b), cWhite = new THREE.Color(0xf4f6f8);
   blocks.forEach((b, i) => { o.position.set(b.x, b.y + 0.42, b.z); o.rotation.set(0, b.yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, b.c ? cRed : cWhite); });
-  im.castShadow = true; im.receiveShadow = true; scene.add(im);
+  im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
+  TRACK.barrier = { im, blocks, slots, moving: new Set() };
 
   // snow poles with reflective tips behind barrier
   const poles = [];
   for (let i = 0; i < TRACK_SAMPLES; i += 8) for (const side of [-1, 1]) {
     const p = trackPoints[i], r = trackRights[i], L = side * (BARRIER_LAT + 1.6);
+    if (inCut(p.x + r.x * L, p.z + r.z * L, 1.5)) continue;
     poles.push({ x: p.x + r.x * L, z: p.z + r.z * L, y: p.y + bankProfile(BARRIER_LAT + 1.6 - HALF_ROAD) });
   }
   const pGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6);
@@ -580,7 +695,8 @@ function buildLightTowers() {
   NIGHT_EMISSIVES.push({ mat: headMat, day: 0.2, night: 6.0 });
   const poolMat = lightPoolMat || new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
   for (let i = 10; i < TRACK_SAMPLES; i += 34) {
-    const side = (Math.floor(i / 34) % 2) ? 1 : -1;
+    let side = (Math.floor(i / 34) % 2) ? 1 : -1;
+    if (inCut(trackPoints[i].x + trackRights[i].x * side * 19, trackPoints[i].z + trackRights[i].z * side * 19, 4)) side = -side;
     const p = trackPoints[i], r = trackRights[i];
     const L = side * (BARRIER_LAT + 3.2), x = p.x + r.x * L, z = p.z + r.z * L, y = p.y + bankProfile(BARRIER_LAT + 3.2 - HALF_ROAD);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 12, 8), poleMat); pole.position.set(x, y + 6, z); pole.castShadow = true; scene.add(pole);
@@ -620,7 +736,7 @@ function buildMountains() {
 
 // Pine trees: one merged geometry with vertex colours, instanced
 const treeMesh = [];
-function makePineGeometry(variant, bare) {
+function makePineGeometry(variant, bare, noSnow) {
   const parts = [];
   const add = (g, color) => { const c = new THREE.Color(color); const n = g.attributes.position.count; const arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(arr, 3)); parts.push(g.toNonIndexed ? g.toNonIndexed() : g); };
   const trunk = new THREE.CylinderGeometry(0.18, 0.32, 2.2, 6); trunk.translate(0, 1.1, 0); add(trunk, 0x4a3525);
@@ -628,7 +744,7 @@ function makePineGeometry(variant, bare) {
   for (let i = 0; i < layers; i++) {
     const rr = (2.6 - i * 0.55) * (variant ? 0.85 : 1), hh = 2.6 - i * 0.2, y = 1.6 + i * 1.55;
     const cone = new THREE.ConeGeometry(rr, hh, 8); cone.translate(0, y + hh / 2, 0); add(cone, i % 2 ? 0x1f4a33 : 0x1a3f2c);
-    if (bare && i < layers - 1) continue; // in the thaw snow stays only on the tops
+    if (noSnow || bare && i < layers - 1) continue; // in the thaw snow stays only on the tops
     const cap = new THREE.ConeGeometry(rr * 0.82, hh * 0.55, 8); cap.translate(0, y + hh * 0.72, 0); add(cap, 0xf1f6fb);
   }
   const merged = mergeGeoms(parts);
@@ -644,22 +760,30 @@ function mergeGeoms(list) {
   return out;
 }
 function buildTrees() {
-  const r = mulberry32(11);
-  const spots = [[], []];
-  let tries = 0;
-  while ((spots[0].length + spots[1].length) < 1500 && tries < 20000) {
+  const r = mulberry32(11), S = TRACK.season;
+  const spots = S ? [[], [], [], [], [], []] : [[], []]; // spring adds: pine without snow, two fresh birches, blossom
+  let tries = 0, count = 0;
+  while (count < 1500 && tries < 20000) {
     tries++;
     const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * 480;
     const x = 72 + Math.cos(a) * rad, z = 2 + Math.sin(a) * rad;
     const ti = terrainInfo(x, z);
     if (ti.a < 13) continue;
     if (ti.a > 60 && r() < 0.5) continue; // denser near the track
-    spots[r() < 0.5 ? 0 : 1].push({ x, z, y: ti.h, s: 0.8 + r() * 0.9, rot: r() * 6.28 });
+    let v = r() < 0.5 ? 0 : 1;
+    if (S && S(x, z) + (r() - 0.5) * 0.35 > 0.42) { const k = r(); v = k < 0.42 ? 2 : k < 0.68 ? 3 : k < 0.92 ? 4 : 5; }
+    spots[v].push({ x, z, y: ti.h, s: 0.8 + r() * 0.9, rot: r() * 6.28 }); count++;
   }
+  // thick forest hides the side road
+  if (TRACK.cut) { const C = TRACK.cut; for (let k = 0; k < 520; k++) {
+    const i = (r() * C.n) | 0, L = (r() < 0.5 ? -1 : 1) * (C.wall + 1.8 + r() * r() * 17), x = C.points[i].x + C.rights[i].x * L, z = C.points[i].z + C.rights[i].z * L;
+    if (inCut(x, z, 1.7) || queryMain(x, z, -1, _tqM).dist < BARRIER_LAT + 4) continue;
+    spots[r() < 0.72 ? (S(x, z) > 0.42 ? 2 : 1) : 3 + ((r() * 2) | 0)].push({ x, z, y: terrainInfo(x, z).h, s: 0.95 + r() * 0.85, rot: r() * 6.28 });
+  } }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   const o = new THREE.Object3D();
-  [0, 1].forEach(v => {
-    const im = new THREE.InstancedMesh(makePineGeometry(v, TRACK.thaw), mat, spots[v].length);
+  spots.forEach((_, v) => {
+    const im = new THREE.InstancedMesh(v < 2 ? makePineGeometry(v, TRACK.thaw) : v === 2 ? makePineGeometry(1, true, true) : makeLeafTreeGeometry(v - 3), mat, spots[v].length);
     spots[v].forEach((t, i) => { o.position.set(t.x, t.y - 0.2, t.z); o.rotation.set(0, t.rot, 0); o.scale.setScalar(t.s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
     im.castShadow = QL.treeShadows; im.receiveShadow = true; scene.add(im); treeMesh.push(im);
   });
@@ -669,6 +793,14 @@ function buildTrees() {
   const rim = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0x6b7a8f, roughness: 0.9, flatShading: true }), rocks.length);
   rocks.forEach((k, i) => { o.position.set(k.x, k.y + k.s * 0.2, k.z); o.rotation.set(k.rot, k.rot * 0.7, 0); o.scale.set(k.s * 1.2, k.s * 0.6, k.s); o.updateMatrix(); rim.setMatrixAt(i, o.matrix); });
   rim.castShadow = true; rim.receiveShadow = true; scene.add(rim);
+}
+// young leaves on a white trunk; kind 2 is a blossoming cherry
+function makeLeafTreeGeometry(kind) {
+  const parts = [], paint = (g, hex) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(g); };
+  const tall = kind === 0 ? 5.2 : kind === 1 ? 4.2 : 2.4, trunk = new THREE.CylinderGeometry(0.1, 0.2, tall, 6); trunk.translate(0, tall / 2, 0); paint(trunk, kind === 2 ? 0x4a3328 : 0xd9d6cc);
+  const greens = kind === 2 ? [0xf3c9d6, 0xf9e4ea, 0xeab3c6] : [0x86b63c, 0x9cc84a, 0x74a434], r = mulberry32(50 + kind);
+  for (let i = 0; i < 5; i++) { const s = 1.0 + r() * 0.7, a = i * 2.4, d = i ? 0.9 : 0, g = new THREE.IcosahedronGeometry(s, 1); g.scale(1, kind === 2 ? 0.8 : 1.15, 1); g.translate(Math.cos(a) * d, tall + (r() - 0.25) * 1.9, Math.sin(a) * d); paint(g, greens[i % 3]); }
+  return mergeGeoms(parts);
 }
 function setTreeShadows(on) { treeMesh.forEach(t => t.castShadow = on); }
 
@@ -693,12 +825,14 @@ function buildSponsorBoards() {
   const busy = (i) => TRACK.signs.some(s => Math.abs(idxWrap(s.at - i + 240) - 240) < 7) || Math.abs((i - 10) % 34) < 4 || Math.abs((i - 10) % 34) > 30 || i < 30 || i > 470;
   for (let n = 0; n < 9; n++) {
     let i = 34 + n * 49; while (busy(i)) i++;
-    const side = n % 2 ? 1 : -1, p = trackPoints[i], r = trackRights[i], t = trackTangents[i], out = BARRIER_LAT + 5.8, L = side * out, g = new THREE.Group();
+    const p = trackPoints[i], r = trackRights[i], t = trackTangents[i], out = BARRIER_LAT + 5.8; let side = n % 2 ? 1 : -1;
+    if (inCut(p.x + r.x * side * out, p.z + r.z * side * out, 7)) side = -side;
+    const L = side * out, g = new THREE.Group();
     g.position.set(p.x + r.x * L, p.y + bankProfile(out - HALF_ROAD), p.z + r.z * L);
     g.scale.setScalar(1.25);
     g.rotation.y = Math.atan2(-t.x - r.x * side * 0.4, -t.z - r.z * side * 0.4);
     for (const px of [-2.6, 2.6]) { const c = new THREE.Mesh(poleG, pole); c.position.set(px, 1.4, -0.16); g.add(c); }
-    const m = mats[(n + (TRACK.thaw ? 4 : 0)) % 9], panel = new THREE.Mesh(panelG, [pole, pole, pole, pole, m, m]); panel.position.y = 3.3; panel.castShadow = true; g.add(panel);
+    const m = mats[(n + (TRACK.thaw ? 4 : TRACK.season ? 2 : 0)) % 9], panel = new THREE.Mesh(panelG, [pole, pole, pole, pole, m, m]); panel.position.y = 3.3; panel.castShadow = true; g.add(panel);
     scene.add(g);
   }
 }
@@ -783,6 +917,108 @@ function buildRampMeshes(list, baseFn) {
   });
 }
 
+// ---------- the side road: mud, log fence, reeds over both mouths ----------
+function cutRibbon(C, i0, i1, lats, heightFn, colorFn) {
+  const pos = [], road = [], col = [], idx = [], tint = [1, 1, 1], cols = lats.length;
+  for (let i = i0; i <= i1; i++) for (const L of lats) {
+    const p = C.points[i], r = C.rights[i], x = p.x + r.x * L, z = p.z + r.z * L;
+    pos.push(x, heightFn(x, z, L, i), z); road.push(L, i * C.step); if (colorFn) { colorFn(x, z, L, tint); col.push(...tint); }
+  }
+  for (let r = 0; r < i1 - i0; r++) for (let c = 0; c < cols - 1; c++) { const a = r * cols + c, d = a + cols; idx.push(a, a + 1, d, a + 1, d + 1, d); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('road', new THREE.Float32BufferAttribute(road, 2));
+  if (colorFn) { g.setAttribute('uv', new THREE.Float32BufferAttribute(road.map(v => v * 0.25), 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); }
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function buildCut() {
+  const C = TRACK.cut, a = new Uint8Array(MAP_W * MAP_H * 4), b = new Uint8Array(MAP_W * MAP_H * 4);
+  for (let r = 0; r < MAP_H; r++) {
+    const f = r / MAP_H * C.n, i = Math.floor(f), p = C.points[i], q = C.points[Math.min(C.n, i + 1)], n = C.rights[i], x0 = lerp(p.x, q.x, f - i), z0 = lerp(p.z, q.z, f - i);
+    for (let c = 0; c < MAP_W; c++) { const lat = ((c + 0.5) / MAP_W - 0.5) * ROAD_WIDTH, k = (r * MAP_W + c) * 4; if (cutSurface(C, r / MAP_H * C.len, lat, x0 + n.x * lat, z0 + n.z * lat) === WATER) b[k] = 255; else a[k + 1] = 255; }
+  }
+  const ground = (x, z, up) => { const g = cutGround(x, z, -1); return g ? g.h + up : queryMain(x, z, -1, _tqM).y - 0.6; }; // tucked under the main road at the mouths
+  const h = C.half + 0.35, first = Math.max(0, C.in - 6), last = Math.min(C.n, C.out + 6);
+  const road = new THREE.Mesh(cutRibbon(C, first, last, [-h, -h * 0.66, -h * 0.33, 0, h * 0.33, h * 0.66, h], (x, z) => ground(x, z, 0.05)), createSurfaceRoadMaterial({ map: { a, b }, length: C.len }));
+  road.receiveShadow = true; scene.add(road);
+  const mat = snowMat.clone(); mat.vertexColors = true;
+  const outer = [0, 0.7, 1.5, 2.6, 4, 6, 8.8], tint = (x, z, L, out) => { groundTint(x, z, out); const m = smoothstep(2.6, 0, Math.abs(L) - C.half) * 0.85; out[0] = lerp(out[0], 0.1, m); out[1] = lerp(out[1], 0.062, m); out[2] = lerp(out[2], 0.032, m); };
+  for (const s of [-1, 1]) { const m = new THREE.Mesh(cutRibbon(C, first, last, outer.map(o => s * (C.half + o)).sort((p, q) => p - q), (x, z) => ground(x, z, 0), tint), mat); m.receiveShadow = true; scene.add(m); }
+
+  // log fence
+  const logs = [], posts = [], rnd = mulberry32(21);
+  for (const s of [-1, 1]) for (let i = 2; i < C.n - 2; i += 2) {
+    const L = s * (C.wall + 0.22), at = (j) => { const p = C.points[j], r = C.rights[j]; return [p.x + r.x * L, p.z + r.z * L]; }, [x0, z0] = at(i), [x1, z1] = at(i + 2);
+    if (Math.min(queryMain(x0, z0, -1, _tqM).dist, queryMain(x1, z1, -1, _tqM).dist) < BARRIER_LAT + 0.4) continue;
+    const y0 = ground(x0, z0, 0), y1 = ground(x1, z1, 0); posts.push([x0, y0, z0]);
+    for (const up of [0.42, 0.86]) logs.push([x0, y0 + up + (rnd() - 0.5) * 0.12, z0, x1, y1 + up + (rnd() - 0.5) * 0.12, z1]);
+  }
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6a5138, roughness: 0.95 }), o = new THREE.Object3D(), d = new THREE.Vector3();
+  const logG = new THREE.CylinderGeometry(0.13, 0.15, 1, 7); logG.rotateX(Math.PI / 2);
+  const lm = new THREE.InstancedMesh(logG, wood, logs.length), pm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.17, 1.7, 7), wood, posts.length);
+  logs.forEach((l, i) => { o.position.set((l[0] + l[3]) / 2, (l[1] + l[4]) / 2, (l[2] + l[5]) / 2); d.set(l[3], l[4], l[5]); o.lookAt(d); o.scale.set(1, 1, Math.hypot(l[3] - l[0], l[4] - l[1], l[5] - l[2]) + 0.3); o.updateMatrix(); lm.setMatrixAt(i, o.matrix); });
+  o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); posts.forEach((p, i) => { o.position.set(p[0], p[1] + 0.45, p[2]); o.updateMatrix(); pm.setMatrixAt(i, o.matrix); });
+  // a stump at every corner of the mouths
+  const sm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.8, 1.5, 10), wood, C.posts.length); C.posts.forEach((p, i) => { o.position.set(p.x, ground(p.x, p.z, 0.55), p.z); o.updateMatrix(); sm.setMatrixAt(i, o.matrix); });
+  for (const m of [lm, pm, sm]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
+
+  // reeds: a curtain over both mouths and tufts along the way
+  const reeds = [];
+  const put = (x, z, s) => reeds.push({ x, z, y: ground(x, z, 0), s, rot: rnd() * 6.28, lean: (rnd() - 0.5) * 0.25, down: 0, dir: 0 });
+  for (const mouth of [C.in, C.out]) for (let k = 0; k < 420; k++) {
+    const i = clamp(mouth + Math.round((rnd() - 0.5) * 26), 0, C.n), L = (rnd() - 0.5) * 2 * (C.wall - 0.2), p = C.points[i], r = C.rights[i], x = p.x + r.x * L, z = p.z + r.z * L, m = queryMain(x, z, -1, _tqM).dist - HALF_ROAD;
+    if (m > 1.6 && m < 8.5) put(x, z, 0.8 + rnd() * 0.5);
+  }
+  for (let i = C.a; i < C.b; i++) for (const s of [-1, 1]) if (rnd() < 0.7) { const L = s * (C.half + 0.9 + rnd() * 5), p = C.points[i], r = C.rights[i]; put(p.x + r.x * L, p.z + r.z * L, 0.55 + rnd() * 0.5); }
+  const blades = []; for (let k = 0; k < 6; k++) { const g = new THREE.ConeGeometry(0.075, 2.1 + rnd() * 0.7, 3).toNonIndexed(); g.translate(0, 1.15, 0); g.rotateX((rnd() - 0.5) * 0.35); g.rotateZ((rnd() - 0.5) * 0.35); g.translate((rnd() - 0.5) * 0.8, 0, (rnd() - 0.5) * 0.8);
+    const c = new THREE.Color(k % 3 ? 0xa8904f : 0x7d9440), n = g.attributes.position.count, arr = new Float32Array(n * 3); for (let j = 0; j < n; j++) c.toArray(arr, j * 3); g.setAttribute('color', new THREE.BufferAttribute(arr, 3)); blades.push(g); }
+  const rm = new THREE.InstancedMesh(mergeGeoms(blades), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), reeds.length); rm.castShadow = true; rm.receiveShadow = true; rm.frustumCulled = false; scene.add(rm);
+  C.reeds = { im: rm, list: reeds }; resetReeds();
+}
+const _reedO = new THREE.Object3D(); _reedO.rotation.order = 'YXZ';
+function setReed(R, i) { const r = R.list[i], o = _reedO; o.position.set(r.x, r.y, r.z); o.rotation.set(r.lean + r.down * 1.4, r.down > 0.02 ? r.dir : r.rot, 0); o.scale.setScalar(r.s); o.updateMatrix(); R.im.setMatrixAt(i, o.matrix); }
+function resetReeds() { const R = TRACK.cut && TRACK.cut.reeds; if (!R) return; R.list.forEach((r, i) => { r.down = 0; setReed(R, i); }); R.im.instanceMatrix.needsUpdate = true; }
+// cars flatten the reeds, which then stand up again slowly: a fresh gap gives the road away
+function updateReeds(dt) {
+  const R = TRACK.cut && TRACK.cut.reeds; if (!R || MODE !== 'race') return; let dirty = false;
+  for (const c of allRacers) {
+    if (!inCutBox(TRACK.cut, c.pos.x, c.pos.z)) continue;
+    for (let i = 0; i < R.list.length; i++) { const r = R.list[i], dx = r.x - c.pos.x, dz = r.z - c.pos.z; if (dx * dx + dz * dz < 4.4 && r.down < 0.95) { r.down = 1; r.dir = Math.atan2(c.vel.x, c.vel.z); setReed(R, i); dirty = true; } }
+  }
+  for (let i = STATE.frame % 6; i < R.list.length; i += 6) { const r = R.list[i]; if (r.down > 0) { r.down = Math.max(0, r.down - dt * 6 * 0.035); setReed(R, i); dirty = true; } }
+  if (dirty) R.im.instanceMatrix.needsUpdate = true;
+}
+
+// snowdrops and coltsfoot beside the road where the snow is gone
+function buildSpringPlants() {
+  const r = mulberry32(64), spots = [], o = new THREE.Object3D(), t = [1, 1, 1];
+  for (let k = 0; k < 9000 && spots.length < 1400; k++) {
+    const i = (r() * TRACK_SAMPLES) | 0, side = r() < 0.5 ? -1 : 1, a = 4.6 + r() * 9, L = side * (HALF_ROAD + a), x = trackPoints[i].x + trackRights[i].x * L, z = trackPoints[i].z + trackRights[i].z * L;
+    if (vnoise(x * 0.2, z * 0.2) < 0.5 || groundTint(x, z, t) < 0.8 || inCut(x, z, 2)) continue;
+    const ti = terrainInfo(x, z); if (ti.a < 4) continue;
+    spots.push([x, a < 10 ? trackPoints[i].y + bankProfile(a) : ti.h, z]);
+  }
+  const g = new THREE.IcosahedronGeometry(0.17, 0); g.scale(1, 0.6, 1); g.translate(0, 0.32, 0);
+  const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.7 }), spots.length), pal = [0xffd93b, 0xffffff, 0xffc21f, 0xb79cf0].map(c => new THREE.Color(c));
+  spots.forEach((s, i) => { o.position.set(...s); o.scale.setScalar(0.8 + r() * 0.8); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, pal[(vnoise(s[0] * 0.08, s[2] * 0.08) * 7 + r()) & 3]); });
+  im.receiveShadow = true; scene.add(im);
+}
+
+// ---------- barrier blocks give way when a car hits them ----------
+const _blockO = new THREE.Object3D();
+function setBlock(B, i) { const b = B.blocks[i], o = _blockO; o.rotation.order = 'YXZ'; o.position.set(b.x + b.nx * b.push, b.y + 0.42 + Math.min(0.12, b.push * 0.15), b.z + b.nz * b.push); o.rotation.set(0, b.yaw, -Math.sign(b.nx * Math.cos(b.yaw) - b.nz * Math.sin(b.yaw)) * Math.min(0.5, b.push * 0.6)); o.updateMatrix(); B.im.setMatrixAt(i, o.matrix); }
+function pushBarrier(idx, side, depth) {
+  const B = TRACK.barrier; if (!B) return;
+  for (let d = -2; d <= 2; d++) {
+    const i = B.slots[(side > 0 ? 240 : 0) + (idxWrap(idx + d * 2) >> 1)]; if (i < 0) continue;
+    const want = depth * (d === 0 ? 1 : Math.abs(d) === 1 ? 0.7 : 0.25), b = B.blocks[i]; if (want > b.push) { b.push = want; b.rest = Math.max(b.rest || 0, want * 0.45); B.moving.add(i); }
+  }
+}
+function updateBarrier(dt) { // springs back part of the way and stays bent until the next race
+  const B = TRACK.barrier; if (!B || !B.moving.size) return;
+  for (const i of B.moving) { const b = B.blocks[i]; setBlock(B, i); if (b.push - b.rest < 0.01) B.moving.delete(i); else b.push = lerp(b.push, b.rest, 1 - Math.exp(-5 * dt)); }
+  B.im.instanceMatrix.needsUpdate = true;
+}
+function resetBarrier() { const B = TRACK.barrier; if (!B) return; B.moving.clear(); B.blocks.forEach((b, i) => { if (b.push) { b.push = b.rest = 0; setBlock(B, i); } }); B.im.instanceMatrix.needsUpdate = true; }
+
 function setNightProps(night) {
   for (const e of NIGHT_EMISSIVES) e.mat.emissiveIntensity = night ? e.night : e.day;
   if (lightPoolMat) lightPoolMat.opacity = night ? 0.55 : 0.0;
@@ -799,7 +1035,9 @@ function buildTrackWorld() {
     buildTrack();
     buildBarriersAndPoles();
     lightPoolMat = buildLightTowers();
+    if (TRACK.cut) buildCut();
     buildTrees();
+    if (TRACK.season) buildSpringPlants();
     buildGrandstand();
     buildRampMeshes(RAMPS);
     if (TRACK.map) buildSurfaceSigns();
