@@ -53,6 +53,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #rival-tags-layer{z-index:6}#popups-layer{z-index:8}
 .rival-tag{position:absolute;top:0;left:0;width:80px;will-change:transform;display:none;justify-content:center;font-size:9px;font-weight:700;line-height:1;white-space:nowrap;color:#fff;text-shadow:0 0 2px var(--ink),0 0 2px var(--ink),0 0 3px var(--ink)}
 .compact .rival-tag{font-size:7px}
+.rival-tag.talk{z-index:1;font-size:12px}
+.rival-tag.talk span{padding:4px 7px;border-radius:5px;background:var(--plate);text-shadow:none}
+.compact .rival-tag.talk{font-size:11px}
 .dmg-popup{position:absolute;top:0;left:0;will-change:transform,opacity;font-weight:800;font-size:15px;white-space:nowrap;text-shadow:0 1px 2px rgba(14,26,43,.9),0 0 6px rgba(14,26,43,.55)}
 #hit-flash{position:fixed;inset:0;z-index:7;pointer-events:none;opacity:0;transition:opacity .16s;box-shadow:inset 0 0 90px 20px rgba(239,68,68,.55)}
 #hit-flash.shield{box-shadow:inset 0 0 90px 20px rgba(56,189,248,.5)}
@@ -148,7 +151,6 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .modes,.cars,.seg{display:flex;padding:2px;border-radius:6px;background:var(--raise)}
 .modes button,.cars button,.seg button{flex:1;min-height:28px;padding:0 5px;border-radius:4px;font-size:14px;font-weight:600;color:var(--mut);white-space:nowrap}
 .modes .on,.cars .on,.seg .on{background:#fff;color:var(--ink);font-weight:700}
-.modes button[disabled]{opacity:.5;cursor:default}
 #track-row{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--mut)}
 #track-row .seg{flex:1}
 #car-info{margin-top:8px}
@@ -170,6 +172,116 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .rules{font-size:13px;color:var(--mut);line-height:1.4;display:grid;gap:5px;padding-top:6px}
 .rules b{color:var(--txt)}
 details summary{cursor:pointer;color:var(--mut)}
+
+/* ---------- career ---------- */
+.career{display:none}
+.tab-career .career{display:flex;flex-direction:column;flex:1;min-height:0;gap:10px}
+.tab-career .menu-col{width:400px;height:100%;min-height:0}
+.tab-career .brand p,.tab-career .garage>*:not(.sheet),.tab-career .quick-only{display:none!important}
+input{font:500 16px/1.2 var(--f);color:var(--txt);width:100%;min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--raise);user-select:text;-webkit-user-select:text;touch-action:manipulation}
+input::placeholder{color:var(--mut);opacity:.75}
+input:focus{outline:2px solid #fff;outline-offset:-1px}
+input.miss{border-color:var(--hot)}
+.mut{color:var(--mut);line-height:1.4}
+.good{color:var(--good)}.bad{color:#ff8080}
+.c-body{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:9px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;margin-right:-8px;padding-right:8px}
+.c-body>*{flex:none}
+.c-body h2{font-size:22px;font-weight:900;line-height:1}
+.c-body ul,.c-body ol,#career-result ol{list-style:none}
+.c-body button *,.c-head button *{pointer-events:none}
+.fld{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+.fld2{display:grid;grid-template-columns:1fr 64px;gap:8px}
+.fld2 .num input{text-align:center;padding:0}
+.c-note{margin-top:5px;font-size:13px}
+.join .swatches{justify-content:flex-start;gap:14px;padding:4px}
+.c-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.c-me{display:grid;text-align:left;min-width:0;padding:3px 0;line-height:1.15}
+.c-me b{font-size:18px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c-me span{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c-me.on b{text-decoration:underline;text-underline-offset:3px}
+.c-nums{display:flex;align-items:center;gap:11px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.coin{white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
+.coin::before{content:'';display:inline-block;width:.68em;height:.68em;margin-right:.32em;border-radius:50%;background:var(--gold);box-shadow:inset 0 0 0 .12em rgba(14,26,43,.3)}
+.star{width:15px;height:15px;fill:rgba(255,255,255,.2);vertical-align:-2px}
+.star.on{fill:var(--gold)}
+.c-st{display:inline-flex;align-items:center;gap:3px}
+.stars{display:flex;gap:1px;flex:none}
+.lg{display:grid;gap:3px}
+.lg-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:3px 0;font-size:15px}
+.lg-h span{font-size:12px;color:var(--mut)}
+.lg.off .lg-h b{color:var(--mut)}
+.ev{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:42px;padding:4px 9px;border-radius:5px;background:var(--raise);text-align:left}
+.ev span:first-child{display:grid;min-width:0}
+.ev b,.rk b{font-weight:700;line-height:1.2}
+.ev small,.rk small,.ups small{font-size:12px;color:var(--mut);line-height:1.25}
+.ev-box{border-radius:5px;background:var(--raise);box-shadow:inset 0 0 0 1px var(--line)}
+.ev-box .ev{background:none}
+.ev-more{display:grid;gap:8px;padding:2px 9px 10px}
+.goals{display:grid;gap:2px}
+.goals .star{margin-right:6px}
+.rounds{counter-reset:r;font-size:13px}
+.rounds li{counter-increment:r}
+.rounds li::before{content:counter(r) '. ';color:var(--mut)}
+.rounds .done{color:var(--mut);text-decoration:line-through}
+.grid5{display:grid;gap:1px;border-top:1px solid var(--line);padding-top:6px}
+.grid5 li{display:grid;grid-template-columns:9px auto 1fr auto;align-items:baseline;gap:7px;font-size:13px;line-height:1.5}
+.grid5 i{width:8px;height:8px;border-radius:50%}
+.grid5 span{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c-body em,#career-result em{font-style:normal}
+.c-body u{text-decoration:none;font-variant-numeric:tabular-nums}
+.ups{display:grid;gap:3px}
+.ups li{display:grid;grid-template-columns:1fr auto 84px;align-items:center;gap:10px;min-height:42px;padding:4px 4px 4px 9px;border-radius:5px;background:var(--raise)}
+.ups li>span:first-child{display:grid;min-width:0}
+.pips{display:flex;gap:2px}
+.pips i{width:6px;height:16px;border-radius:1px;background:var(--line)}.pips .on{background:var(--gold)}
+.buy{min-height:34px;padding:0 9px;border-radius:5px;background:#fff;color:var(--ink);font-weight:700;white-space:nowrap}
+.buy.wide{min-height:42px}
+button:disabled{opacity:.42;cursor:default}
+.buy:disabled{background:var(--line);color:var(--txt);opacity:.6}
+.max{font-size:12px;color:var(--gold);text-align:center;font-weight:700}
+.looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px}
+.look{display:grid;justify-items:center;gap:4px;padding-top:4px;min-height:44px;font-size:11px;color:var(--mut)}
+.livs button{min-height:38px;display:grid;align-content:center;justify-items:center;line-height:1.1}
+.livs small{font-size:11px;font-weight:600}
+.ranks{display:grid;gap:1px}
+.rk{display:grid;grid-template-columns:20px 26px 1fr auto;align-items:center;gap:5px;width:100%;min-height:38px;padding:3px 9px 3px 6px;border-radius:4px;text-align:left}
+.rk u{color:var(--mut);text-align:right}.rk em{font-size:12px;font-weight:700;text-align:center}
+.rk span{display:grid;min-width:0}.rk strong{font-variant-numeric:tabular-nums}
+.rk.on{background:var(--raise)}
+.rk.me{background:#fff;color:var(--ink)}.rk.me small,.rk.me u{color:#41536b}.rk.me .good{color:#15803d}.rk.me .bad{color:#b91c1c}
+.rv{display:grid;gap:7px;padding:4px 9px 10px 57px;background:var(--raise);line-height:1.4}
+.mini{display:flex;flex-wrap:wrap;gap:3px 12px;font-size:13px;color:var(--mut)}
+.mini b{margin-left:4px;color:var(--txt)}.mini.big{font-size:15px;gap:4px 18px}
+.news{display:grid;gap:4px;font-size:13px;color:var(--mut);line-height:1.35}
+.danger{color:#ff9a9a}
+.career .cta{flex:none}
+.career .cta .ghost{display:flex;align-items:center}
+.tab-career .sheet{display:none;position:fixed;inset:0;z-index:35;background:rgba(14,26,43,.5)}
+.tab-career .sheet.open{display:flex}
+html:not(.compact) .tab-career .sheet{align-items:center;justify-content:center}
+html:not(.compact) .tab-career .sheet-card{display:flex;flex-direction:column;gap:12px;width:440px;max-height:90%;overflow:auto;padding:14px;border-radius:9px;background:var(--ink)}
+html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justify-content:space-between;font-size:17px}
+.compact .tab-career .garage{display:contents}
+.compact .career{background:var(--ink);padding:10px calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal))}
+.compact .tab-career .menu-col{width:100%}
+.pt .tab-career .career{flex:0 0 64%}
+.ls .tab-career .career{flex:0 0 clamp(300px,54%,460px);gap:7px;padding:calc(8px + var(--sat)) calc(12px + var(--sar)) calc(8px + var(--sab)) 12px}
+/* results of a career race */
+#career-result{margin-top:10px;display:grid;gap:4px}
+#career-result .mut{margin-top:2px}
+.r-stars{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px;text-align:center}
+.r-stars span{display:grid;justify-items:center;align-content:start;gap:3px;line-height:1.2;color:var(--mut)}
+.r-stars .star{width:30px;height:30px}
+.r-stars small{font-size:12px}
+.r-stars .new .star{animation:star-in .45s .2s cubic-bezier(.2,1.5,.5,1) backwards}
+@keyframes star-in{from{transform:scale(0) rotate(-40deg)}}
+.r-row{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--line);padding-top:4px}
+.r-row>span:first-child{color:var(--mut)}
+.r-row .coin,.r-row b{font-size:16px;font-weight:800}
+.r-row small{font-weight:500;color:var(--mut)}
+.r-new{color:var(--gold);font-weight:700}
+.cup-t{display:grid;grid-template-columns:1fr 1fr;gap:1px 16px;margin-bottom:6px;font-size:13px}
+.cup-t li{display:flex;justify-content:space-between}.cup-t .me{font-weight:800}
 
 /* ---------- pause / results ---------- */
 .modal{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(14,26,43,.55);padding:calc(8px + var(--sat)) calc(8px + var(--sar)) calc(8px + var(--sab)) calc(8px + var(--sal))}
@@ -228,7 +340,7 @@ details summary{cursor:pointer;color:var(--mut)}
 .ls .garage{flex:0 0 clamp(250px,38%,340px);justify-content:center;gap:12px;padding:8px calc(12px + var(--sar)) calc(8px + var(--sab)) 12px}
 .compact .brand{display:flex;align-items:center;justify-content:space-between}
 .compact .brand h1{font-size:20px;color:var(--ink);background:rgba(255,255,255,.85);padding:4px 8px 3px;border-radius:4px}
-.compact .brand p,.compact .garage .sec-t,.compact .s-modes .sec-t,.compact .hint,.compact #car-info p,.compact .modes button[disabled]{display:none}
+.compact .brand p,.compact .garage .sec-t,.compact .s-modes .sec-t,.compact .hint,.compact #car-info p{display:none}
 .compact .menu-tools{display:flex;gap:6px}
 .tool{position:relative;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:5px;background:var(--plate)}
 .tool::before{content:'';position:absolute;inset:-6px -3px}
@@ -269,7 +381,7 @@ details summary{cursor:pointer;color:var(--mut)}
 .ls .modal-card>.opts,.ls .modal-card>.results{grid-area:1/2/3/3;align-self:center}
 @media (max-width:349px){.results{font-size:13px}.results th{font-size:11px}.results th,.results td{padding-left:2px;padding-right:2px}}
 @media (max-width:600px){.ls .col-lap{display:none}}
-@media (prefers-reduced-motion:reduce){.sheet-card,#storm-warn,#wrong-way{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.sheet-card,.r-stars .star,#storm-warn,#wrong-way{animation:none!important}}
 </style>
 </head>
 <body>
@@ -371,14 +483,15 @@ details summary{cursor:pointer;color:var(--mut)}
     </div>
     <div class="s-modes">
       <div class="modes">
-        <button class="mode on" data-mode="race">Перегони</button>
+        <button class="mode" id="btn-tab-career">Кар'єра</button>
+        <button class="mode" data-mode="race">Перегони</button>
         <button class="mode" data-mode="arena">Арена</button>
-        <button class="mode" disabled>Вибування, скоро</button>
       </div>
       <div id="track-row"><span>Траса</span><div class="seg" id="track-seg" data-opt="track"></div></div>
     </div>
     <div id="menu-stage"></div>
    </div>
+   <div class="career" id="career"></div>
    <div class="garage">
     <div class="s-cars">
       <div class="cars" id="car-cards"></div>
@@ -389,8 +502,8 @@ details summary{cursor:pointer;color:var(--mut)}
     <div class="sheet-head"><b>Налаштування</b><button class="ghost" id="btn-setup-done">Готово</button></div>
     <div class="opts">
         <label>Складність</label><div class="seg" data-opt="difficulty"><button data-v="easy">Легко</button><button data-v="normal">Норма</button><button data-v="hard">Хардкор</button></div>
-        <label id="laps-label">Кола</label><div class="seg" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
-        <label>Час доби</label><div class="seg" data-opt="tod"><button data-v="day">День</button><button data-v="sunset">Захід</button><button data-v="night">Ніч</button></div>
+        <label id="laps-label" class="quick-only">Кола</label><div class="seg quick-only" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
+        <label class="quick-only">Час доби</label><div class="seg quick-only" data-opt="tod"><button data-v="day">День</button><button data-v="sunset">Захід</button><button data-v="night">Ніч</button></div>
         <label>Газ</label><div class="seg" data-opt="autoGas"><button data-v="true">Автогаз</button><button data-v="false">Педаль</button></div>
         <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Хрестовина</button><button data-v="stick">Джойстик</button></div>
         <label>Стабілізація</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
@@ -448,7 +561,7 @@ details summary{cursor:pointer;color:var(--mut)}
 <div class="modal" id="finish-modal">
   <div class="modal-card">
     <div class="m-head"><h2 id="finish-title">Підсумки</h2>
-    <p class="sub" id="finish-reason"></p></div>
+    <p class="sub" id="finish-reason"></p><div id="career-result" hidden></div></div>
     <table class="results">
       <thead><tr><th>#</th><th>Пілот</th><th id="res-col-finish">Фініш</th><th>KO</th><th>Фішки</th><th>Дрифт</th><th>Вижив</th><th id="res-col-lap" class="col-lap">Коло</th><th>Разом</th></tr></thead>
       <tbody id="results-tbody"></tbody>

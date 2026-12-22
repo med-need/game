@@ -128,24 +128,24 @@ function updatePickups(dt) {
 // =====================================================================
 let allRacers = [];
 let player = null;
+let fieldKey = '';
 function buildRacers() {
-  for (const r of allRacers) { scene.remove(r.model.root); scene.remove(r.model.shadowMesh); scene.remove(r.model.scorchMesh); if (r.tagEl) r.tagEl.remove(); }
-  const col = PLAYER_COLORS[SETTINGS.color] || PLAYER_COLORS[0];
-  const pProf = { name: 'ВИ', primary: col.p, accent: col.a, hex: '#ff6b2c' };
-  allRacers = [new Racer(0, true, pProf, CAR_CLASSES[SETTINGS.carClass])];
-  BOT_PROFILES.forEach((bp, i) => {
-    const r = new Racer(i + 1, false, bp, CAR_CLASSES[bp.cls]);
-    r.brain = new BotBrain(r, bp); allRacers.push(r);
-  });
-  player = allRacers[0];
-  for (const r of allRacers) r.setLights(currentTod.night);
+  player = makePlayer(); allRacers = [player];
+  setField(BOT_PROFILES);
 }
-function rebuildPlayer() {
-  const old = allRacers[0];
-  scene.remove(old.model.root); scene.remove(old.model.shadowMesh); scene.remove(old.model.scorchMesh);
-  const col = PLAYER_COLORS[SETTINGS.color] || PLAYER_COLORS[0];
-  player = allRacers[0] = new Racer(0, true, { name: 'ВИ', primary: col.p, accent: col.a, hex: '#ff6b2c' }, CAR_CLASSES[SETTINGS.carClass]);
-  player.setLights(currentTod.night);
+function makePlayer() {
+  const spec = playerSpec(), r = new Racer(0, true, spec.prof, spec.cls);
+  r.specKey = spec.key; r.setLights(currentTod.night);
+  return r;
+}
+function rebuildPlayer() { allRacers[0].dispose(); player = allRacers[0] = makePlayer(); }
+// puts these five drivers on the grid; a profile carries its class (index) or a tuned car
+function setField(profiles) {
+  const key = profiles.map(p => p.id + (typeof p.cls === 'number' ? '' : JSON.stringify(CAREER.rivals[p.id].up))).join();
+  if (key === fieldKey) { profiles.forEach((p, i) => { allRacers[i + 1].profile = p; }); return; }
+  fieldKey = key;
+  for (const r of allRacers.splice(1)) r.dispose();
+  profiles.forEach((p, i) => { const r = new Racer(i + 1, false, p, typeof p.cls === 'number' ? CAR_CLASSES[p.cls] : p.cls); r.setLights(currentTod.night); allRacers.push(r); });
 }
 
 // =====================================================================
@@ -187,7 +187,7 @@ function resolveCollisions() {
           emitExplosion(bot.pos.x, bot.pos.y + 0.5, bot.pos.z);
           audio.playCrash(1, camera.position.distanceTo(bot.pos) - 40); STATE.shake = Math.max(STATE.shake, (top.isPlayer || bot.isPlayer) ? 1.3 : 0.4);
           spawnDamagePopup(bot.pos.x, bot.pos.y + 2.6, bot.pos.z, 'Удар зверху', '#ff8a3d');
-          addKillfeed(`${top.profile.name} розчавив ${bot.profile.name} зверху (+${PTS.airSlam})`, 'gold');
+          addKillfeed(`${top.profile.name}: приземлення на дах, ${bot.profile.name} (+${PTS.airSlam})`, 'gold');
           continue;
         }
       }
@@ -374,7 +374,7 @@ function updateHUD() {
   if (STATE.frame % 5 === 0) drawMinimap();
   if (STATE.frame % 12 === 0) {
     const pts = allRacers.slice().sort((a, b) => b.totalPoints - a.totalPoints);
-    setText(el['hud-lb'], 'lb', pts.map(r => `<div class="lb ${r.isPlayer ? 'me' : ''} ${r.alive ? '' : 'dead'}"><span>${r.profile.name}</span><span>${r.totalPoints}</span></div>`).join(''));
+    setText(el['hud-lb'], 'lb', pts.map(r => `<div class="lb ${r.isPlayer ? 'me' : ''} ${r.alive ? '' : 'dead'}"><span>${esc(r.profile.name)}</span><span>${r.totalPoints}</span></div>`).join(''));
   }
 }
 const dmgPopups = [];
@@ -397,7 +397,7 @@ function updatePopupsAndTags(dt) {
     if (!r.alive || (STATE.phase !== 'racing' && STATE.phase !== 'countdown')) { r.tagEl.style.display = 'none'; continue; }
     _proj.copy(r.model.root.position); _proj.y += 2.4; _proj.project(camera);
     if (_proj.z > 1 || Math.abs(_proj.x) > 1.05 || Math.abs(_proj.y) > 1.05) { r.tagEl.style.display = 'none'; continue; }
-    r.tagEl.style.display = 'flex';
+    r.tagEl.style.display = 'flex'; if (r.sayUntil && STATE.elapsed > r.sayUntil) r.stopTalking();
     r.tagEl.style.transform = `translate3d(${((_proj.x * 0.5 + 0.5) * w - 40) | 0}px,${((-_proj.y * 0.5 + 0.5) * h - 12) | 0}px,0)`;
   }
   for (let i = dmgPopups.length - 1; i >= 0; i--) {
@@ -432,9 +432,10 @@ function buildMenu() {
   cc.innerHTML = CAR_CLASSES.map((c, i) => `<button class="car-card" data-i="${i}">${c.name[0] + c.name.slice(1).toLowerCase()}</button>`).join('');
   cc.querySelectorAll('.car-card').forEach(b => b.addEventListener('click', () => selectCar(+b.dataset.i)));
   const sw = $('swatches');
-  sw.innerHTML = PLAYER_COLORS.map((c, i) => `<button class="sw" data-i="${i}" style="background:linear-gradient(135deg,#${new THREE.Color(c.p).getHexString()} 55%,#${new THREE.Color(c.a).getHexString()} 55%)"></button>`).join('');
+  sw.innerHTML = PLAYER_COLORS.map((c, i) => c.cost ? '' : swatch(c, `data-i="${i}" aria-label="Колір ${i + 1}"`)).join('');
   sw.querySelectorAll('.sw').forEach(b => b.addEventListener('click', () => { SETTINGS.color = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
-  document.querySelectorAll('.mode[data-mode]').forEach(b => b.addEventListener('click', () => { if (b.dataset.mode !== MODE) setMode(b.dataset.mode); }));
+  document.querySelectorAll('.mode[data-mode]').forEach(b => b.addEventListener('click', () => { if (careerTab()) closeCareer(b.dataset.mode); else if (b.dataset.mode !== MODE) setMode(b.dataset.mode); }));
+  $('btn-tab-career').addEventListener('click', () => { if (!careerTab()) openCareer(); });
   $('track-seg').innerHTML = Object.entries(TRACK_DEFS).map(([id, t]) => `<button data-v="${id}">${t.name}</button>`).join('');
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.opt;
@@ -451,8 +452,9 @@ function buildMenu() {
   syncMenu();
 }
 function syncMenu() {
+  $('menu').classList.toggle('tab-career', careerTab()); $('btn-tab-career').classList.toggle('on', careerTab());
   document.querySelectorAll('.car-card').forEach(b => b.classList.toggle('on', +b.dataset.i === SETTINGS.carClass));
-  document.querySelectorAll('.sw').forEach(b => b.classList.toggle('on', +b.dataset.i === SETTINGS.color));
+  $('swatches').querySelectorAll('.sw').forEach(b => b.classList.toggle('on', +b.dataset.i === SETTINGS.color));
   document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(seg.dataset.opt === 'autoGas' ? autoGasOn() : SETTINGS[seg.dataset.opt]) === b.dataset.v)));
   for (const id of ['btn-sound', 'btn-menu-sound']) $(id).classList.toggle('mute', !SETTINGS.sound);
   $('tc-auto').classList.toggle('on', autoGasOn()); $('tc-auto').setAttribute('aria-pressed', autoGasOn());
@@ -461,8 +463,8 @@ function syncMenu() {
   const label = (key) => document.querySelector(`#setup-sheet .seg[data-opt="${key}"] .on`).textContent.toLowerCase();
   const length = MODE === 'arena' ? `${SETTINGS.laps} хв` : `${SETTINGS.laps} ${SETTINGS.laps < 5 ? 'кола' : 'кіл'}`;
   $('setup-summary').textContent = `${label('difficulty')}, ${length}, ${label('tod')}`;
-  document.querySelectorAll('.mode[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === MODE));
-  $('track-row').hidden = MODE === 'arena';
+  document.querySelectorAll('.mode[data-mode]').forEach(b => b.classList.toggle('on', !careerTab() && b.dataset.mode === MODE));
+  $('track-row').hidden = careerTab() || MODE === 'arena';
   $('laps-label').textContent = MODE === 'arena' ? 'Раунд, хв' : 'Кола';
   $('btn-start-game').textContent = MODE === 'arena' ? 'На арену' : 'Старт';
 }
@@ -490,12 +492,12 @@ function setMode(m) {
   syncMenu();
 }
 function showMenu() {
-  STATE.phase = 'menu'; openSetup(false);
+  STATE.phase = 'menu'; openSetup(false); releaseSettings();
   $('menu').style.display = 'flex'; $('hud').style.display = 'none'; $('finish-modal').style.display = 'none'; $('pause-modal').style.display = 'none';
   showTouchControls(false);
   clearRaceVisuals();
   for (const r of allRacers) r.reset();
-  syncMenu();
+  syncMenu(); if (careerTab()) renderCareer(); refreshPlayerCar();
 }
 
 // =====================================================================
@@ -506,9 +508,14 @@ function clearRaceVisuals() {
   $('killfeed').innerHTML = ''; dmgPopups.forEach(p => p.el.remove()); dmgPopups.length = 0;
 }
 function startRace() {
-  if (TRACK.id !== SETTINGS.track) { useTrack(SETTINGS.track); useRacingLine(); buildTrackWorld(); setNightProps(currentTod.night); setMode(MODE); }
+  const swap = TRACK.id !== SETTINGS.track;
+  if (swap) { useTrack(SETTINGS.track); useRacingLine(); buildTrackWorld(); setNightProps(currentTod.night); }
+  if (swap || MODE !== SETTINGS.mode) setMode(SETTINGS.mode);
+  if (currentTod !== TOD_PRESETS[SETTINGS.tod]) applyTimeOfDay(SETTINGS.tod);
+  STATE.phase = 'countdown';
+  setField(RUN ? eventField(RUN.e).map(rivalProfile) : BOT_PROFILES);
   audio.init(); audio.resume();
-  if (allRacers[0].cls !== CAR_CLASSES[SETTINGS.carClass]) rebuildPlayer();
+  refreshPlayerCar();
   clearRaceVisuals(); initPickups();
   ['menu', 'finish-modal', 'pause-modal', 'spectate-bar'].forEach(id => $(id).style.display = 'none');
   $('hud').style.display = 'block';
@@ -521,7 +528,8 @@ function startRace() {
   Object.assign(STATE, { phase: 'countdown', countdown: 3.4, elapsed: 0, shake: 0, leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0, accumulator: 0 });
   hudCache = {};
   $('countdown').style.display = 'flex'; lastBeep = 4;
-  if ((SETTINGS.driveHints || 0) < 3) { SETTINGS.driveHints = (SETTINGS.driveHints || 0) + 1; saveSettings(); showToast('Ручник у повороті пускає в занос, газ двічі вмикає турбо', '', 3400); }
+  if (RUN) showToast(isCup(RUN.e) ? `${RUN.e.name}, заїзд ${RUN.round + 1}` : `Третя зірка: ${goalText(RUN.e.goal)}`, '', 3400);
+  else if ((SETTINGS.driveHints || 0) < 3) { SETTINGS.driveHints = (SETTINGS.driveHints || 0) + 1; saveSettings(); showToast('Ручник у повороті пускає в занос, газ двічі вмикає турбо', '', 3400); }
 }
 let lastBeep = 4;
 function updateCountdown(dt) {
@@ -551,7 +559,10 @@ function endRace(reason) {
   $('res-col-finish').textContent = MODE === 'arena' ? 'Місце' : 'Фініш'; $('res-col-lap').textContent = MODE === 'arena' ? 'Жив' : 'Коло';
   $('finish-title').textContent = won ? 'Перемога!' : `${sorted.indexOf(player) + 1}-е місце за очками`;
   $('finish-reason').textContent = reason;
-  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td class="pilot"><span style="color:${r.profile.hex}">●</span> ${r.profile.name}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsDrift}</td><td>${r.ptsSurvival}</td><td class="col-lap">${MODE === 'arena' ? fmtTime(r.surviveTime) : fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
+  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td class="pilot"><span style="color:${r.profile.hex}">●</span> ${esc(r.profile.name)}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsDrift}</td><td>${r.ptsSurvival}</td><td class="col-lap">${MODE === 'arena' ? fmtTime(r.surviveTime) : fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
+  $('btn-rematch').textContent = 'Реванш'; $('btn-finish-menu').textContent = 'Меню'; $('btn-finish-menu').hidden = false; $('career-result').hidden = true;
+  $('finish-modal').classList.toggle('career-m', !!RUN);
+  if (RUN) showCareerResult(careerFinish(sorted));
   setTimeout(() => { if (STATE.phase === 'finished') $('finish-modal').style.display = 'flex'; }, 1400);
   try { const best = +localStorage.getItem('zr3d2-best') || 0; if (player.totalPoints > best) localStorage.setItem('zr3d2-best', String(player.totalPoints)); } catch (e) {}
 }
@@ -569,7 +580,8 @@ function toggleSound() { SETTINGS.sound = !SETTINGS.sound; saveSettings(); audio
 // =====================================================================
 window.addEventListener('keydown', (e) => {
   const k = e.code;
-  if (STATE.phase === 'menu' && k === 'Enter') { e.preventDefault(); startRace(); return; }
+  if (e.target.tagName === 'INPUT') return; // typing a name
+  if (STATE.phase === 'menu' && k === 'Enter') { if (e.target.tagName === 'BUTTON') return; e.preventDefault(); mainAction(); return; }
   if (k === 'KeyW' || k === 'ArrowUp') INPUT.up = true;
   if (k === 'KeyS' || k === 'ArrowDown') INPUT.down = true;
   if (k === 'KeyA' || k === 'ArrowLeft') INPUT.left = true;
@@ -605,11 +617,11 @@ function pollGamepad() {
   const press = (i) => { const p = gp.buttons[i] && gp.buttons[i].pressed; const was = padPrev[i]; padPrev[i] = p; return p && !was; };
   if (bt(0) > 0.5) INPUT.handbrake = true; else if (padPrev.hb) INPUT.handbrake = false; padPrev.hb = bt(0) > 0.5;
   INPUT.turbo = bt(2) > 0.5 || bt(1) > 0.5 || (INPUT.turbo && !padPrev.tb); padPrev.tb = bt(2) > 0.5 || bt(1) > 0.5;
-  if (press(9)) { if (STATE.phase === 'menu' || STATE.phase === 'finished') startRace(); else togglePause(); }
+  if (press(9)) { if (STATE.phase === 'menu') mainAction(); else if (STATE.phase === 'finished') finishPrimary(); else togglePause(); }
   if (press(3)) cycleCamera();
 }
 $('btn-start-game').addEventListener('click', startRace);
-$('btn-rematch').addEventListener('click', startRace);
+$('btn-rematch').addEventListener('click', finishPrimary);
 $('btn-spec-rematch').addEventListener('click', startRace);
 $('btn-spec-results').addEventListener('click', () => endRace('Ваш автомобіль знищено під час заїзду.'));
 $('btn-camera').addEventListener('click', cycleCamera);
@@ -619,7 +631,7 @@ $('btn-pause').addEventListener('click', togglePause);
 $('btn-resume').addEventListener('click', togglePause);
 $('btn-restart').addEventListener('click', startRace);
 $('btn-menu').addEventListener('click', showMenu);
-$('btn-finish-menu').addEventListener('click', showMenu);
+$('btn-finish-menu').addEventListener('click', finishSecondary);
 window.addEventListener('resize', () => { applyQualitySettings(); fxAdd.mat.uniforms.scale.value = fxAlpha.mat.uniforms.scale.value = window.innerHeight * 0.9; snowMatFall.uniforms.scale.value = window.innerHeight; });
 
 // =====================================================================
@@ -792,6 +804,7 @@ async function boot() {
     buildMinimapBase();
     bootProgress(0.7, 'Готуємо машини…'); await tick();
     applyQualitySettings();
+    CAREER = loadCareer();
     buildRacers();
     applyTimeOfDay(SETTINGS.tod);
     setCamera(SETTINGS.camera);
@@ -816,6 +829,7 @@ window.__zr = {
   simulate(seconds) { const n = Math.round(seconds / FIXED_DT); for (let i = 0; i < n; i++) { if (STATE.phase === 'countdown') { updateCountdown(FIXED_DT); } simStep(FIXED_DT); updatePickups(FIXED_DT); } },
   get RL() { return RL; }, get TRACK() { return TRACK; }, get TRACK_LENGTH() { return TRACK_LENGTH; }, SURF, roadSurface, queryTrack, ARENA, setMode, setTrack, get mode() { return MODE; },
     frame(n) { let t = lastTime; window.__zrStop = false; for (let i = 0; i < (n || 1); i++) { t += 16.7; animateBody(t); } window.__zrStop = true; },
+  get career() { return CAREER; }, set career(c) { CAREER = c; }, CUI, startEvent, renderCareer, refreshPlayerCar, newCareer, EVENTS, ROSTER, BotBrain, ArenaBrain, releaseSettings, buyUpgrade, UPGRADES, eventLock, standings, tunedClass, CAR_CLASSES,
   camera, scene, renderer
 };
 boot();

@@ -57,15 +57,27 @@ const BASE_BODY_GEO = loft(BODY_STATIONS, st => superRing(st.hw, st.yb, st.yt, 3
 const BASE_GLASS_GEO = loft(GLASS_STATIONS, glassRing, 12, true);
 const BASE_ROOF_GEO = loft([{ z: -1.25, w: 0.62 }, { z: -0.6, w: 0.66 }, { z: 0.0, w: 0.665 }, { z: 0.28, w: 0.64 }], st => superRing(st.w, 1.43, 1.505, 4, 16), 16, true);
 
-function makeLiveryTexture(primary, accent, number, name) {
+// pattern painted across a panel w x h: 'stripe' (doors only), 'twin', 'check', 'bolt'
+function paintPattern(ctx, w, h, a, id) {
+  ctx.fillStyle = a;
+  if (id === 'twin') { ctx.fillRect(0, h * 0.2, w, h * 0.2); ctx.fillRect(0, h * 0.6, w, h * 0.2); }
+  else if (id === 'check') { const n = 4, q = h / n; for (let x = 0; x * q < w; x++) for (let y = 0; y < n; y++) if ((x + y) % 2) ctx.fillRect(x * q, y * q, q, q); }
+  else if (id === 'bolt') { const p = [[0, 0.42], [0.42, 0.22], [0.38, 0.44], [1, 0.2], [0.56, 0.78], [0.6, 0.54], [0, 0.82]]; ctx.beginPath(); p.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x * w, y * h)); ctx.fill(); }
+  else { ctx.beginPath(); ctx.moveTo(0, h * 0.62); ctx.lineTo(w, h * 0.25); ctx.lineTo(w, h * 0.45); ctx.lineTo(0, h * 0.82); ctx.fill(); }
+}
+const cssHex = (c) => '#' + new THREE.Color(c).getHexString();
+// bonnet and roof panel: the pattern runs along the car
+function makeTopTexture(primary, accent, pattern) {
+  return canvasTex(128, 256, (ctx, w, h) => { ctx.fillStyle = cssHex(primary); ctx.fillRect(0, 0, w, h); ctx.translate(w, 0); ctx.rotate(Math.PI / 2); paintPattern(ctx, h, w, cssHex(accent), pattern); });
+}
+function makeLiveryTexture(primary, accent, number, name, pattern) {
   return canvasTex(512, 128, (ctx, w, h) => {
-    const p = '#' + new THREE.Color(primary).getHexString(), a = '#' + new THREE.Color(accent).getHexString();
-    ctx.fillStyle = p; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = a; ctx.beginPath(); ctx.moveTo(0, h * 0.62); ctx.lineTo(w, h * 0.25); ctx.lineTo(w, h * 0.45); ctx.lineTo(0, h * 0.82); ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, h - 16, w, 16);
+    ctx.fillStyle = cssHex(primary); ctx.fillRect(0, 0, w, h);
+    paintPattern(ctx, w, h, cssHex(accent), pattern);
+    ctx.fillStyle = 'rgba(11,18,32,0.82)'; ctx.fillRect(0, h - 32, w, 32);
     ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(w * 0.5, h * 0.48, 40, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#0b1220'; ctx.font = '900 52px "Roboto Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(number), w * 0.5, h * 0.5);
-    ctx.fillStyle = '#ffffff'; ctx.font = '800 22px "Roboto Condensed", sans-serif'; ctx.textAlign = 'left'; ctx.fillText(name, 18, h - 30);
+    ctx.fillStyle = '#ffffff'; ctx.font = '800 22px "Roboto Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.fillText(name.toUpperCase(), w * 0.5, h - 15, w - 24);
   });
 }
 
@@ -97,14 +109,18 @@ function createCarModel(profile, number, clsScale) {
 
   const paint = new THREE.MeshPhysicalMaterial({ color: profile.primary, roughness: 0.32, metalness: 0.35, clearcoat: 1.0, clearcoatRoughness: 0.12 });
   const accent = new THREE.MeshPhysicalMaterial({ color: profile.accent, roughness: 0.36, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.2 });
-  const livery = makeLiveryTexture(profile.primary, profile.accent, number, profile.name);
+  const livery = makeLiveryTexture(profile.primary, profile.accent, number, profile.team || profile.name, profile.livery);
   const liveryMat = new THREE.MeshPhysicalMaterial({ map: livery, roughness: 0.32, metalness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.12 });
+
+  const patterned = profile.livery && profile.livery !== 'stripe';
+  const topMat = patterned ? new THREE.MeshPhysicalMaterial({ map: makeTopTexture(profile.primary, profile.accent, profile.livery), roughness: 0.32, metalness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.12 }) : null;
 
   const bodyGeo = BASE_BODY_GEO.clone();
   bodyGeo.userData.orig = Float32Array.from(bodyGeo.attributes.position.array);
   const body = new THREE.Mesh(bodyGeo, paint); body.castShadow = true; body.receiveShadow = true; chassis.add(body);
   const glass = new THREE.Mesh(BASE_GLASS_GEO, SHARED_MATS.glass); glass.castShadow = true; chassis.add(glass);
   const roof = new THREE.Mesh(BASE_ROOF_GEO, paint); roof.castShadow = true; chassis.add(roof);
+  if (topMat) { const top = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.012, 1.2), topMat); top.position.set(0, 1.508, -0.48); chassis.add(top); }
   // wheel arch flares + sills
   for (const wd of WHEEL_DEFS) {
     const fl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.95), SHARED_MATS.plastic);
@@ -126,7 +142,7 @@ function createCarModel(profile, number, clsScale) {
   const addPart = (key, mesh, zone) => { mesh.castShadow = true; mesh.userData.zone = zone; chassis.add(mesh); parts[key] = mesh; return mesh; };
   addPart('frontBumper', new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.3, 0.3), SHARED_MATS.plastic), 'front').position.set(0, 0.42, 2.1);
   addPart('rearBumper', new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.28, 0.28), SHARED_MATS.plastic), 'rear').position.set(0, 0.42, -2.1);
-  const hood = addPart('hood', new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.05, 1.18), accent), 'front'); hood.position.set(0, 0.905, 1.42); hood.rotation.x = 0.1;
+  const hood = addPart('hood', new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.05, 1.18), topMat || accent), 'front'); hood.position.set(0, 0.905, 1.42); hood.rotation.x = 0.1;
   const pod = addPart('lightPod', new THREE.Group(), 'front'); pod.position.set(0, 0.95, 1.98);
   const podBar = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.2, 0.14), SHARED_MATS.dark); pod.add(podBar);
   const podLampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d0, emissiveIntensity: 0.4 });
@@ -177,7 +193,7 @@ function createCarModel(profile, number, clsScale) {
   spot.position.set(0, 0.7 - COM_H, 2.0); spot.target.position.set(0, -COM_H, 14);
   root.add(spot); root.add(spot.target);
 
-  return { root, chassis, body, paint, accent, liveryMat, glass, roof, parts, wheels, headMat, tailMat, podLampMat, exhaustFlame, flameMat, armorAura, armorMat, ramGlow, ramMat, shadowMesh, shadowMat, scorchMesh, spot, scale: s };
+  return { root, chassis, body, paint, accent, liveryMat, topMat, glass, roof, parts, wheels, headMat, tailMat, podLampMat, exhaustFlame, flameMat, armorAura, armorMat, ramGlow, ramMat, shadowMesh, shadowMat, scorchMesh, spot, scale: s };
 }
 
 // Dent the body: local point & inward direction in chassis space
