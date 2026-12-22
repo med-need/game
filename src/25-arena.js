@@ -93,7 +93,7 @@ function createArenaFloorTexture() {
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     for (let id = 0; id < 6; id++) { const s = arenaSpawn(id); const x = c + (s.x - ARENA.cx) * px, y = c + (s.z - ARENA.cz) * px; ctx.save(); ctx.translate(x, y); ctx.rotate(-s.yaw + Math.PI); ctx.fillRect(-1.6 * px, -0.2 * px, 3.2 * px, 0.4 * px); ctx.restore(); }
     // names painted on the floor
-    ctx.font = `900 ${Math.round(3.4 * px)}px Unbounded, Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `900 ${Math.round(3.4 * px)}px "Roboto Condensed", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const [a, txt] of [[90, 'ЗИМОВА АРЕНА'], [270, 'ЗИМОВЕ РАЛІ 3D']]) {
       const x = c + Math.cos(a * deg) * 37 * px, y = c + Math.sin(a * deg) * 37 * px;
       ctx.save(); ctx.translate(x, y); ctx.rotate(a === 90 ? 0 : Math.PI); ctx.fillStyle = 'rgba(14,30,60,0.22)'; ctx.fillText(txt, 0, 0); ctx.restore();
@@ -164,7 +164,7 @@ function buildArena() {
     const banner = canvasTex(2048, 128, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#0f1b33'); g.addColorStop(1, '#16274a');
       ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#ff6b2c'; ctx.fillRect(0, 0, w, 8); ctx.fillRect(0, h - 8, w, 8);
-      ctx.font = '900 56px Unbounded, Inter, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      ctx.font = '900 56px "Roboto Condensed", sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
       const items = ['ЗИМОВА АРЕНА', '★', 'КРИЖАНИЙ ТАРАН', '★'];
       for (let k = 0; k < 4; k++) { ctx.fillStyle = k % 2 ? '#7dd3fc' : '#ffffff'; ctx.fillText(items[k], (k + 0.5) * w / 4 + (k % 2 ? 0 : 0), h / 2 + 2); }
     });
@@ -227,7 +227,7 @@ function buildArena() {
   // --- entrance arches in the gaps
   {
     const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1b2438, roughness: 0.45, metalness: 0.6 });
-    const sign = canvasTex(1024, 128, (ctx, w, h) => { ctx.fillStyle = '#0b1220'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#ff6b2c'; ctx.fillRect(0, 0, w, 10); ctx.fillRect(0, h - 10, w, 10); ctx.fillStyle = '#fff'; ctx.font = '900 58px Unbounded, Inter, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('ЗИМОВА АРЕНА', w / 2, h / 2 + 3); });
+    const sign = canvasTex(1024, 128, (ctx, w, h) => { ctx.fillStyle = '#0b1220'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#ff6b2c'; ctx.fillRect(0, 0, w, 10); ctx.fillRect(0, h - 10, w, 10); ctx.fillStyle = '#fff'; ctx.font = '900 58px "Roboto Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('ЗИМОВА АРЕНА', w / 2, h / 2 + 3); });
     const sm = new THREE.MeshStandardMaterial({ map: sign, emissive: 0xffffff, emissiveMap: sign, emissiveIntensity: 0.2, roughness: 0.5 });
     NIGHT_EMISSIVES.push({ mat: sm, day: 0.2, night: 0.8 });
     for (let q = 0; q < 4; q++) {

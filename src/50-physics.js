@@ -31,6 +31,8 @@ function groundNormal(x, z, hint, h0, out) {
 }
 const _gn = new THREE.Vector3();
 function maxSteerLock(car) { const v = Math.max(0, car.forwardSpeed); const arcade = !car.isPlayer || SETTINGS.assist === 'arcade'; return 0.6 / (1 + v * (arcade ? 0.085 : 0.07)) * car.cls.steer; }
+// Drift (player): handbrake + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
+const DRIFT = { minSpeed: 9, keepSpeed: 6.5, angle: 0.62, coastAngle: 0.42, rearGrip: 0.5, holdDecel: 2.2, brakeDecel: 6.5 };
 function pacejka(a) { return Math.sin(1.45 * Math.atan(9.0 * a)); }
 
 class Racer {
@@ -50,9 +52,9 @@ class Racer {
     this.tagEl = null;
     if (!isPlayer) {
       const el = document.createElement('div'); el.className = 'rival-tag';
-      el.innerHTML = `<div class="rival-tag-header"><b style="background:${profile.hex}"></b><span>${profile.name}</span><span class="rival-tag-goal"></span></div><div class="rival-hp-track"><div class="rival-hp-fill"></div></div>`;
+      el.innerHTML = `${profile.name}`;
       $('rival-tags-layer').appendChild(el);
-      this.tagEl = el; this.tagHp = el.querySelector('.rival-hp-fill'); this.tagGoal = el.querySelector('.rival-tag-goal');
+      this.tagEl = el;
     }
     this.brain = null;
     this.reset();
@@ -74,6 +76,7 @@ class Racer {
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
     this.updateBasis();
     for (const w of this.wheelState) { w.comp = SUSP_STATIC; w.prevComp = SUSP_STATIC; w.len = SUSP_REST - SUSP_STATIC; w.contact = true; w.spin = 0; w.steer = 0; w.lastMark = null; }
+    this.drifting = false; this.driftDir = 0; this.driftK = 0; this.pathRate = 0; this.ptsDrift = 0; this.resetDriftScore();
     this.steer = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.turboActive = false;
     this.speed = 0; this.forwardSpeed = 0; this.lateralSpeed = 0; this.slipAudio = 0; this.gear = 'N';
     this.onGround = true; this.wheelsOnGround = 4; this.airTime = 0; this.upsideTimer = 0; this.stuckTimer = 0; this.wrongWayTimer = 0;
@@ -99,7 +102,7 @@ class Racer {
     if (this.brain) this.brain.reset();
     this.render(1, 0);
   }
-  get totalPoints() { return this.ptsFinish + this.ptsKO + this.ptsChips + this.ptsSurvival; }
+  get totalPoints() { return this.ptsFinish + this.ptsKO + this.ptsChips + this.ptsDrift + this.ptsSurvival; }
   get yaw() { return Math.atan2(this._F.x, this._F.z); }
   get x() { return this.pos.x; } get y() { return this.pos.y; } get z() { return this.pos.z; }
   get vx() { return this.vel.x; } get vz() { return this.vel.z; }
@@ -134,16 +137,22 @@ class Racer {
     if (canDrive && this.alive) {
       if (this.isPlayer && !this.finished) {
         const kb = (INPUT.left ? 1 : 0) - (INPUT.right ? 1 : 0);
-        steerIn = Math.abs(INPUT.steerAxis) > 0.08 ? INPUT.steerAxis : kb;
-        throttle = Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, (CONFIG.isTouch && !INPUT.down) ? 1 : 0);
+        steerIn = Math.abs(INPUT.steerAxis) > 0.08 ? INPUT.steerAxis : (kb || INPUT.touchSteer);
         brake = Math.max(INPUT.down ? 1 : 0, INPUT.brakeAxis);
-        handbrake = INPUT.handbrake; wantTurbo = INPUT.turbo;
+        this.updateDrift(INPUT.handbrake, steerIn);
+        handbrake = INPUT.handbrake && !this.drifting; // in a slide the drift model replaces the locked rear axle
+        // the slide keeps some power on by itself, so one thumb can go from gas to handbrake
+        throttle = handbrake ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
+        if (INPUT.boost && (throttle === 0 || brake || this.turbo <= 3)) INPUT.boost = false;
+        wantTurbo = INPUT.turbo || INPUT.boost;
       } else if (this.brain) {
         const c = this.brain.drive(dt);
         throttle = c.throttle; brake = c.brake; steerIn = c.steer; handbrake = c.handbrake; wantTurbo = c.turbo;
       }
     } else if (!this.alive) { brake = 1; handbrake = true; }
     else { handbrake = true; }
+    if (!this.isPlayer || !canDrive || !this.alive || this.finished) this.drifting = false;
+    this.driftK = clamp(this.driftK + (this.drifting ? 7 : -3.5) * dt, 0, 1);
     this.throttle = throttle; this.brake = brake; this.handbrake = handbrake;
     // steering: speed-sensitive lock + counter-steer assist
     const v = Math.max(0, this.forwardSpeed);
@@ -151,7 +160,7 @@ class Racer {
     let target = steerIn * maxSteerLock(this);
     if (this.onGround && v > 4) {
       const beta = Math.atan2(this.lateralSpeed, Math.max(2, Math.abs(this.forwardSpeed)));
-      target += clamp(beta * (arcade ? 0.9 : 0.45), -0.35, 0.35) * (handbrake ? 0.4 : 1);
+      target += clamp(beta * (arcade ? 0.9 : 0.45), -0.35, 0.35) * (handbrake ? 0.4 : 1 - 0.5 * this.driftK);
     }
     const rate = (this.isPlayer && Math.abs(INPUT.steerAxis) < 0.08 ? 4.5 : 7) * dt;
     this.steer += clamp(target - this.steer, -rate, rate);
@@ -160,6 +169,37 @@ class Racer {
     if (this.turboActive) this.turbo = Math.max(0, this.turbo - 30 * dt); else this.turbo = Math.min(100, this.turbo + 6.5 * dt);
     return steerIn;
   }
+
+  updateDrift(pulled, steerIn) {
+    this.driftHeld = pulled;
+    const v = this.forwardSpeed, side = Math.sign(steerIn);
+    if (!this.drifting) {
+      if (pulled && Math.abs(steerIn) > 0.25 && v > DRIFT.minSpeed && this.onGround) { this.drifting = true; this.driftDir = side; }
+      return;
+    }
+    // flick to the other side with the handbrake still on: swing the slide over
+    if (pulled && Math.abs(steerIn) > 0.5 && side !== this.driftDir) this.driftDir = side;
+    const held = pulled || (Math.abs(steerIn) > 0.2 && side === this.driftDir);
+    if (!held || this.speed < DRIFT.keepSpeed || v < 2) this.drifting = false;
+  }
+  // points grow with angle, speed and length of the slide; a crash loses what is not banked yet
+  scoreDrift(dt) {
+    const beta = Math.abs(Math.atan2(this.lateralSpeed, Math.max(2, Math.abs(this.forwardSpeed))));
+    const sliding = this.onGround && this.speed > 8 && beta > 0.22 && (this.drifting || this.handbrake) && STATE.phase === 'racing' && !this.finished;
+    if (sliding) {
+      this.driftTime += dt; this.driftGrace = 0.35;
+      this.driftMul = this.driftTime > 3 ? 2 : this.driftTime > 1.5 ? 1.5 : 1;
+      this.driftPts = Math.min(PTS.driftMax, this.driftPts + 18 * Math.min(1.4, beta / 0.5) * Math.min(1.5, this.speed / 18) * this.driftMul * dt);
+    } else if (this.driftPts > 0) {
+      this.driftGrace -= dt;
+      if (this.driftGrace <= 0) {
+        const pts = Math.round(this.driftPts / 5) * 5;
+        if (pts >= 10) { this.ptsDrift += pts; if (this.isPlayer) { spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, `+${pts} дрифт`, '#ffffff'); audio.playChip(pts >= 60); } }
+        this.resetDriftScore();
+      }
+    } else this.driftTime = 0;
+  }
+  resetDriftScore() { this.driftPts = 0; this.driftTime = 0; this.driftMul = 1; this.driftGrace = 0; }
 
   // ---------------- physics step ----------------
   step(dt, canDrive) {
@@ -182,7 +222,7 @@ class Racer {
       if (this.brake > 0 && vF < 0.8) engineA = -this.brake * (vF > -12 ? 8 : 0); // reverse
     }
     const driveForce = engineA * m;
-    const brakeForce = (this.brake > 0 && vF > 0.8) ? this.brake * 10.5 * m : 0;
+    const brakeForce = vF <= 0.8 ? 0 : this.drifting ? m * (this.driftHeld ? DRIFT.holdDecel : 0) + m * this.brake * DRIFT.brakeDecel : this.brake * 10.5 * m;
     // engine braking when coasting (driven wheels), helps lift-off rotation
     const engBrake = (this.alive && this.throttle === 0 && this.brake === 0 && Math.abs(vF) > 1) ? 1.3 * m * Math.min(1, Math.abs(vF) / 8) : 0;
     const pro = !arcade;
@@ -256,12 +296,12 @@ class Racer {
       else if (locked) Fx = -vLong * m * 0.25 / dt * 0.5;
       // lateral (slip-angle tyre model)
       const alpha = Math.atan2(vLat, Math.abs(vLong) + 2.5);
-      let latMu = mu * (locked ? 0.42 : 1);
+      let latMu = mu * (locked ? 0.42 : wd.front ? 1 : lerp(1, DRIFT.rearGrip, this.driftK));
       let Fy = -Fs * latMu * pacejka(alpha);
       const FyCap = Math.abs(vLat) * (m * 0.25) / dt * 0.9; Fy = clamp(Fy, -FyCap, FyCap);
       // friction circle
       const Fmax = Fs * mu;
-      if (Math.abs(Fx) > Fmax * 0.92 && !locked) { Fx = Math.sign(Fx) * Fmax * 0.92; Fy *= 0.55; w.spinRate = vLong / WHEEL_R + Math.sign(Fx) * 12; }
+      if (Math.abs(Fx) > Fmax * 0.92 && !locked && this.driftK < 0.3) { Fx = Math.sign(Fx) * Fmax * 0.92; Fy *= 0.55; w.spinRate = vLong / WHEEL_R + Math.sign(Fx) * 12; }
       else w.spinRate = vLong / WHEEL_R;
       const tot = Math.hypot(Fx, Fy); if (tot > Fmax) { Fx *= Fmax / tot; Fy *= Fmax / tot; }
       w.slip = Math.min(1, Math.abs(alpha) * 2.2 + (locked && Math.abs(vLong) > 2 ? 0.8 : 0) + (Math.abs(w.spinRate * WHEEL_R - vLong) > 4 ? 0.6 : 0));
@@ -290,10 +330,20 @@ class Racer {
       const targetYaw = clamp(vF * Math.tan(this.steer) / wb, -rMax, rMax);
       const help = (arcade ? 0.45 : 0.2) * (this.handbrake ? 1.5 : 1);
       const err = targetYaw - yawRate;
-      _torque.addScaledVector(U, err * this.Ilocal.y * help * 6);
+      _torque.addScaledVector(U, err * this.Ilocal.y * help * 6 * (1 - this.driftK));
+      if (this.driftK > 0) {
+        // steer the slide angle: into the corner = deeper, neutral = shallower, opposite = straighten up
+        const into = steerIn * this.driftDir;
+        const depth = (this.driftHeld ? DRIFT.angle : DRIFT.coastAngle) * (pro ? 1.2 : 1) * (this.drifting ? 0.65 + 0.35 * clamp(into, -1, 1) : 0);
+        const slide = Math.atan2(this.vel.dot(S), Math.max(2, Math.abs(vF)));
+        const want = clamp(this.pathRate + (slide + this.driftDir * depth) * (pro ? 3.2 : 4.2), -2.8, 2.8);
+        _torque.addScaledVector(U, (want - yawRate) * this.Ilocal.y * 9 * this.driftK);
+        // a held slide also pulls the path tighter than plain steering would
+        if (this.drifting && vh > 4) { const pull = SURF[this.wheelState[0].surf].mu * 4.5 * m * this.driftK * this.driftDir * Math.min(1, Math.abs(slide) / 0.4); _force.x += this.vel.z / vh * pull; _force.z -= this.vel.x / vh * pull; }
+      }
       // stability: if sliding badly sideways and not handbraking, damp yaw
       const beta = Math.atan2(this.vel.dot(S), Math.max(2, Math.abs(vF)));
-      if (!this.handbrake && Math.abs(beta) > 0.45) _torque.addScaledVector(U, -yawRate * this.Ilocal.y * (arcade ? 2.2 : 0.8));
+      if (!this.handbrake && this.driftK < 0.1 && Math.abs(beta) > 0.45) _torque.addScaledVector(U, -yawRate * this.Ilocal.y * (arcade ? 2.2 : 0.8));
     }
     if (!this.onGround) {
       // air control: steer yaws a little, auto-level pitch/roll (arcade)
@@ -336,7 +386,11 @@ class Racer {
     if (scraping) { this.scrapeTimer += dt; if (this.scrapeTimer > 0.05) { this.scrapeTimer = 0; emitSparks(this.pos.x, this.pos.y - 0.3, this.pos.z, 2, 5); } }
 
     // integrate linear
+    const vx0 = this.vel.x, vz0 = this.vel.z;
     this.vel.addScaledVector(_force, dt / m);
+    // how fast the direction of travel turns (the drift controller follows it)
+    const v2 = vx0 * vx0 + vz0 * vz0;
+    this.pathRate = v2 > 9 ? lerp(this.pathRate, clamp((vz0 * this.vel.x - vx0 * this.vel.z) / v2 / dt, -2, 2), 0.1) : 0;
     this.pos.addScaledVector(this.vel, dt);
     // integrate angular (body frame inertia)
     this.applyInvInertia(_torque, _t1); this.ang.addScaledVector(_t1, dt);
@@ -358,7 +412,7 @@ class Racer {
       if (this.airTime > 0.45) this.onLand();
       this.airTime = 0;
     }
-    if (!this.alive) this.wreckFx(dt); else this.driveFx(dt);
+    if (!this.alive) this.wreckFx(dt); else { this.scoreDrift(dt); this.driveFx(dt); }
     this.updateProgress(dt);
     this.checkUpsideDown(dt);
     // safety net: never fall through the world
@@ -373,7 +427,7 @@ class Racer {
     emitSnowRing(this.pos.x, this.pos.y - COM_H, this.pos.z, k);
     if (this.isPlayer) {
       STATE.shake = Math.max(STATE.shake, 0.25 + k * 0.4); audio.playLand(k);
-      if (this.airTime > 0.6) { this.turbo = Math.min(100, this.turbo + 20); showToast('🚀 СТРИБОК! +20% ТУРБО', 'gold'); }
+      if (this.airTime > 0.6) { this.turbo = Math.min(100, this.turbo + 20); showToast('Стрибок! +20% турбо', 'gold'); }
     }
   }
 
@@ -493,7 +547,7 @@ class Racer {
       this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat); this.upsideTimer = 0; this.stuckTimer = 0;
       this.updateBasis();
       if (flipped) this.applyDamage('front', 4, this.lastHitBy && STATE.elapsed - this.lastHitTime < 4 ? this.lastHitBy : null, null, true);
-      if (this.isPlayer) showToast('АВТО ПОВЕРНУТО НА КОЛЕСА', '');
+      if (this.isPlayer) showToast('Авто знову на колесах', '');
       return;
     }
     const q = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC);
@@ -506,7 +560,7 @@ class Racer {
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat); this.upsideTimer = 0; this.stuckTimer = 0;
     this.updateBasis();
     if (flipped) this.applyDamage('front', 4, this.lastHitBy && STATE.elapsed - this.lastHitTime < 4 ? this.lastHitBy : null, null, true);
-    if (this.isPlayer) showToast('АВТО ПОВЕРНУТО НА ТРАСУ', '');
+    if (this.isPlayer) showToast('Авто повернуто на трасу', '');
   }
 
   // ---------------- per-step effects ----------------
@@ -519,19 +573,20 @@ class Racer {
       const surf = SURF[w.surf];
       // tyre tracks (rear wheels always, fronts only when sliding)
       if (!w.def.front || w.slip > 0.45) {
-        const a = clamp(0.07 + w.slip * 0.45, 0, 0.55) * (w.surf === 1 ? 0.5 : 1);
+        const slide = Math.max(this.driftK, this.handbrake ? 0.8 : 0);
+        const a = clamp(0.07 + w.slip * 0.45 + slide * 0.35, 0, 0.85) * (w.surf === 1 ? 0.6 : 1);
         if (!w.lastMark) w.lastMark = [w.cx, w.cy, w.cz];
         else {
           const dx = w.cx - w.lastMark[0], dz = w.cz - w.lastMark[2];
           if (dx * dx + dz * dz > 0.5) {
-            addSkidSegment(w.lastMark[0], w.lastMark[1] + 0.035, w.lastMark[2], w.cx, w.cy + 0.035, w.cz, 0.3 * this.cls.scale, a);
+            addSkidSegment(w.lastMark[0], w.lastMark[1] + 0.035, w.lastMark[2], w.cx, w.cy + 0.035, w.cz, (0.3 + slide * 0.16) * this.cls.scale, a);
             w.lastMark[0] = w.cx; w.lastMark[1] = w.cy; w.lastMark[2] = w.cz;
           }
         }
       }
       // snow spray
       if (this.fxTimer > 0.03 && !w.def.front) {
-        const k = (w.slip * 1.5 + surf.spray * Math.min(1, this.speed / 20)) * (QL === QUALITY_LEVELS[2] ? 0.5 : 1);
+        const k = (w.slip * 1.5 + this.driftK * 1.2 + surf.spray * Math.min(1, this.speed / 20)) * (QL === QUALITY_LEVELS[2] ? 0.5 : 1);
         if (k > 0.35 && Math.random() < k) emitSnowSpray(w.cx, w.cy, w.cz, -this.vel.x * 0.6, -this.vel.z * 0.6, 1, 0.7 + k * 0.4);
       }
     }
@@ -590,17 +645,17 @@ class Racer {
   }
   completeLap() {
     const lapTime = STATE.elapsed - this.lapStart; this.lapStart = STATE.elapsed;
-    this.lastLap = lapTime; if (!this.bestLap || lapTime < this.bestLap) { this.bestLap = lapTime; if (this.isPlayer && this.lap >= 1) showToast(`⏱ КОЛО ${fmtTime(lapTime)}`, 'good'); }
+    this.lastLap = lapTime; if (!this.bestLap || lapTime < this.bestLap) { this.bestLap = lapTime; if (this.isPlayer && this.lap >= 1) showToast(`Коло ${fmtTime(lapTime)}`, 'good'); }
     this.lap++; this.maxIdxThisLap = 0;
     if (this.lap <= SETTINGS.laps && !STATE.lapLeaderAwarded[this.lap]) {
       STATE.lapLeaderAwarded[this.lap] = true; this.ptsFinish += PTS.lapLeader;
-      addKillfeed(`🏁 ${this.profile.name} — лідер кола! (+${PTS.lapLeader})`, 'gold');
+      addKillfeed(`${this.profile.name}: лідер кола (+${PTS.lapLeader})`, 'gold');
     }
     if (this.lap > SETTINGS.laps && !this.finished) {
       this.finished = true; STATE.finishCounter++; this.finishRank = STATE.finishCounter; this.finishTime = STATE.elapsed;
       const fp = FINISH_POINTS[Math.min(5, this.finishRank - 1)];
       this.ptsFinish += fp; this.ptsSurvival += PTS.survive;
-      addKillfeed(`🏁 ${this.profile.name} фінішував ${this.finishRank}-м! (+${fp + PTS.survive})`, 'gold');
+      addKillfeed(`${this.profile.name} фінішував ${this.finishRank}-м! (+${fp + PTS.survive})`, 'gold');
       if (STATE.leaderFinishedTimer < 0) STATE.leaderFinishedTimer = 12.0;
       if (this.isPlayer) endRace(`Ви фінішували ${this.finishRank}-м і набрали ${this.totalPoints} очок!`);
     }
@@ -626,12 +681,13 @@ class Racer {
     mesh.visible = false;
   }
   applyDamage(zone, rawAmount, attacker, worldPoint, silent) {
+    if (rawAmount > 6 && !silent) this.resetDriftScore();
     if (!this.alive || !Number.isFinite(rawAmount) || rawAmount <= 0.1) return 0;
     let dmg = rawAmount / this.cls.armor;
     if (this.isPlayer && attacker && !attacker.isPlayer) dmg *= DIFFICULTY[SETTINGS.difficulty].dmgToPlayer;
     if (this.armorTimer > 0) {
       dmg *= 0.25;
-      if (this.isPlayer && rawAmount > 4) { triggerHitFlash(true); spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, '🛡️ БРОНЯ!', '#38bdf8'); }
+      if (this.isPlayer && rawAmount > 4) { triggerHitFlash(true); spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, 'Броня', '#38bdf8'); }
     } else if (this.isPlayer && dmg > 4 && !silent) triggerHitFlash(false);
     if (attacker && attacker !== this) { this.lastHitBy = attacker; this.lastHitTime = STATE.elapsed; if (this.brain) this.brain.onHit(attacker, dmg); }
     this.zones[zone] = Math.max(0, this.zones[zone] - dmg * 1.45);
@@ -680,21 +736,21 @@ class Racer {
     audio.playExplosion(this.isPlayer ? 0 : Math.max(0, distCam - 40));
     if (this.isPlayer || distCam < 80) STATE.shake = Math.max(STATE.shake, 1.3);
     if (!attacker && this.lastHitBy && STATE.elapsed - this.lastHitTime < 4) attacker = this.lastHitBy;
-    spawnDamagePopup(this.pos.x, this.pos.y + 2.8, this.pos.z, '💥 ЗНИЩЕНО!', '#ef4444');
+    spawnDamagePopup(this.pos.x, this.pos.y + 2.8, this.pos.z, 'Знищено', '#ef4444');
     if (attacker && attacker.alive && attacker !== this) {
       attacker.ptsKO += PTS.ko; attacker.kos++;
       attacker.hp = Math.min(100, attacker.hp + 20); attacker.turbo = Math.min(100, attacker.turbo + 50);
-      if (attacker.isPlayer) { showToast(`💥 KO! +${PTS.ko} ОЧОК • +20 HP`, 'gold'); STATE.slowmo = 0.9; }
-      addKillfeed(`💥 ${attacker.profile.name} знищив ${this.profile.name}! (+${PTS.ko})`, '');
-    } else addKillfeed(`🔥 ${this.profile.name} вибув!`, '');
-    if (this.isPlayer) { $('spectate-bar').style.display = 'flex'; $('touch-controls').style.display = 'none'; STATE.slowmo = 1.2; }
+      if (attacker.isPlayer) { showToast(`KO! +${PTS.ko} очок`, 'gold'); STATE.slowmo = 0.9; }
+      addKillfeed(`${attacker.profile.name} знищив ${this.profile.name} (+${PTS.ko})`, '');
+    } else addKillfeed(`${this.profile.name} вибув!`, '');
+    if (this.isPlayer) { $('spectate-bar').style.display = 'flex'; showTouchControls(false); STATE.slowmo = 1.2; }
     const aliveList = allRacers.filter(r => r.alive);
     if (MODE === 'arena' && STATE.phase === 'racing') { // placement by order of elimination
       this.finishRank = aliveList.length + 1; this.ptsFinish += FINISH_POINTS[Math.min(5, aliveList.length)];
     }
     if (aliveList.length === 1) {
       const sv = aliveList[0]; sv.ptsSurvival += PTS.lastAlive;
-      addKillfeed(`🏆 ${sv.profile.name} — ОСТАННІЙ ВИЖИВШИЙ! (+${PTS.lastAlive})`, 'gold');
+      addKillfeed(`${sv.profile.name}: останній живий (+${PTS.lastAlive})`, 'gold');
       endRace(`Останній виживший ${MODE === 'arena' ? 'на арені' : 'на трасі'}: ${sv.profile.name}! (+${PTS.lastAlive} очок)`);
     }
   }

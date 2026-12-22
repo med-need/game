@@ -150,8 +150,6 @@ function applyQualitySettings() {
   if (QL.post) buildComposer(QL.samples, QL.bloom); else if (composer) { composer.dispose(); composer = null; }
   if (typeof setTreeShadows === 'function') setTreeShadows(QL.treeShadows);
   if (typeof setSnowfallCount === 'function') setSnowfallCount(QL.snow);
-  const lbl = SETTINGS.quality === 'auto' ? 'АВТО·' + QL.name : QL.name;
-  $('hud-quality').textContent = lbl;
 }
 
 // =====================================================================
@@ -495,9 +493,9 @@ function buildTrack() {
     const g = ctx.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#0b1220'); g.addColorStop(0.5, '#16213a'); g.addColorStop(1, '#0b1220');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#ff6b2c'; ctx.fillRect(0, 0, w, 10); ctx.fillRect(0, h - 10, w, 10);
-    ctx.fillStyle = '#ffffff'; ctx.font = '900 54px Unbounded, Inter, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff'; ctx.font = '900 54px "Roboto Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('КРИЖАНЕ КІЛЬЦЕ', w / 2, h / 2 + 3);
-    ctx.fillStyle = '#7dd3fc'; ctx.font = '800 22px Inter, sans-serif'; ctx.fillText('★ ЗИМОВЕ РАЛІ 3D ★', 150, h / 2); ctx.fillText('★ ФІНІШ ★', w - 130, h / 2);
+    ctx.fillStyle = '#7dd3fc'; ctx.font = '800 22px "Roboto Condensed", sans-serif'; ctx.fillText('★ ЗИМОВЕ РАЛІ 3D ★', 150, h / 2); ctx.fillText('★ ФІНІШ ★', w - 130, h / 2);
   });
   const bannerMat = new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.5, emissive: 0xffffff, emissiveMap: bannerTex, emissiveIntensity: 0.15 });
   const banner = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 5.6, 2.6, 0.6), [darkMetal, darkMetal, darkMetal, darkMetal, bannerMat, bannerMat]);

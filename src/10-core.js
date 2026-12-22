@@ -30,7 +30,7 @@ const HALF_ROAD = ROAD_WIDTH * 0.5;
 const BARRIER_LAT = HALF_ROAD + 3.4;      // plastic barrier line (hard wall)
 const GRAVITY = 18.0;
 const FINISH_POINTS = [500, 320, 200, 120, 60, 20];
-const PTS = { chip: 35, mega: 80, ko: 250, lapLeader: 50, survive: 150, lastAlive: 400, airSlam: 60 };
+const PTS = { chip: 35, mega: 80, ko: 250, lapLeader: 50, survive: 150, lastAlive: 400, airSlam: 60, driftMax: 150 };
 
 const CAMERA_PRESETS = [
   { name: 'Ізометрія', mode: 'iso', height: 34, back: 26, fov: 50, speedZoom: 0.30, lookAhead: 0.40 },
@@ -71,7 +71,7 @@ const DIFFICULTY = {
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
   carClass: 1, color: 0, difficulty: 'normal', laps: 3, tod: 'day', assist: 'arcade',
-  quality: 'auto', camera: 0, sound: true, mode: 'race'
+  quality: 'auto', camera: 0, sound: true, mode: 'race', steering: 'buttons', autoGas: null
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // 'race' | 'arena'
 function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(SETTINGS)); } catch (e) {} }
@@ -82,6 +82,8 @@ const CONFIG = {
   isTouch: ('ontouchstart' in window || navigator.maxTouchPoints > 0) && window.matchMedia('(pointer: coarse)').matches
 };
 
+const autoGasOn = () => (SETTINGS.autoGas === null ? CONFIG.isTouch : SETTINGS.autoGas); // default: on for touch screens
+
 const STATE = {
   phase: 'boot',            // boot | menu | countdown | racing | finished | paused
   prevPhase: 'menu',
@@ -89,7 +91,7 @@ const STATE = {
   leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0
 };
 
-const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0 };
+const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, boost: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
 
 // -------------------- MATH UTILS --------------------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
