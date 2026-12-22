@@ -1,7 +1,7 @@
 // =====================================================================
 //  ROAD SURFACES: physics table, surface maps of tracks, road shader, signs
 // =====================================================================
-const SNOW = 0, ICE = 1, BANK = 2, RAMP = 3, ASPHALT = 4, MUD = 5, GRAVEL = 6, WATER = 7;
+const SNOW = 0, ICE = 1, BANK = 2, RAMP = 3, ASPHALT = 4, MUD = 5, GRAVEL = 6, WATER = 7, GRASS = 8;
 // mu    grip                          peakX / peakY  slip ratio / slip angle (rad) where the tyre grips best
 // fall  shape of the grip curve: 1.5 = grip breaks away sharply past the peak, 1.1 = the tyre digs and keeps pulling
 // roll, plough  drag, m/s² and m/s² per m/s of speed        bump  roughness, m        drive  share of engine force that gets through
@@ -16,10 +16,11 @@ const SURF = [
   { name: 'Асфальт', mu: 1.10, peakX: 0.10, peakY: 0.14, fall: 1.48, roll: 0.10, plough: 0,    bump: 0,     drive: 1.14, stop: 17, dirt: -0.025, aqua: 0,   spray: 0.0, slide: 1.3, hiss: 2300, mark: [0.012, 0.013, 0.016], color: '#5b6472' },
   { name: 'Болото',  mu: 0.50, peakX: 0.34, peakY: 0.32, fall: 1.12, roll: 2.60, plough: 0.11, bump: 0.06,  drive: 0.86, stop: 6.5, dirt: 0.09,  aqua: 0,    spray: 1.7, slide: 1.1, hiss: 420,  mark: [0.045, 0.026, 0.012], color: '#8a5a2b' },
   { name: 'Гравій',  mu: 0.70, peakX: 0.22, peakY: 0.28, fall: 1.22, roll: 0.75, plough: 0.01, bump: 0.032, drive: 0.96, stop: 9.4, dirt: -0.02, aqua: 0,    spray: 0.9, slide: 1.2, hiss: 950,  mark: [0.10, 0.09, 0.08], color: '#b3a897' },
-  { name: 'Калюжа',  mu: 0.82, peakX: 0.12, peakY: 0.17, fall: 1.40, roll: 0.60, plough: 0.09, bump: 0,     drive: 1, stop: 10,    dirt: -0.08, aqua: 0.62, spray: 2.2, slide: 0.7, hiss: 1700, mark: null, color: '#2f6fb0' }
+  { name: 'Калюжа',  mu: 0.82, peakX: 0.12, peakY: 0.17, fall: 1.40, roll: 0.60, plough: 0.09, bump: 0,     drive: 1, stop: 10,    dirt: -0.08, aqua: 0.62, spray: 2.2, slide: 0.7, hiss: 1700, mark: null, color: '#2f6fb0' },
+  { name: 'Узбіччя', mu: 0.58, peakX: 0.22, peakY: 0.27, fall: 1.18, roll: 2.60, plough: 0.02, bump: 0.035, drive: 0.95, stop: 8, dirt: 0.03, aqua: 0,    spray: 0.9, slide: 0.9, hiss: 600,  mark: [0.05, 0.035, 0.018], color: '#6f8f3a' }
 ];
 const DIRT_GRIP_LOSS = 0.24;  // how much grip muddy tyres lose on a hard road, until they clean up
-const BUMP_FREQ = [0, 0, 0.5, 0, 0, 0.42, 0.95, 0];
+const BUMP_FREQ = [0, 0, 0.5, 0, 0, 0.42, 0.95, 0, 0.6];
 // grip at a given speed: water lifts the tyre between 55 and 110 km/h
 function surfaceGrip(id, speed) { const s = SURF[id]; return s.aqua ? s.mu * (1 - s.aqua * smoothstep(15, 31, speed)) : s.mu; }
 function surfaceBump(id, x, z) { const b = SURF[id].bump, f = BUMP_FREQ[id]; return b ? (vnoise(x * f, z * f) - 0.5) * 2 * b : 0; }
@@ -48,9 +49,10 @@ function buildSurfaceMap(t, zones) {
         const k = smoothstep(-0.5, 0.5, d); if (k <= 0) continue;
         for (let j = 0; j < 8; j++) w[j] *= 1 - k; w[o.surf] += k;
       }
-      // blown snow along both edges
+      // blown snow along both edges, washed-out gravel where spring has come
       const e = smoothstep(-0.5, 0.5, Math.abs(lat) - 11.3 + wob * 1.6 + fine * 0.8);
-      for (let j = 0; j < 8; j++) w[j] *= 1 - e; w[SNOW] += e;
+      const gr = t.season ? smoothstep(0.3, 0.55, t.season(x, z) + wob * 0.2) : 0;
+      for (let j = 0; j < 8; j++) w[j] *= 1 - e; w[SNOW] += e * (1 - gr); w[GRAVEL] += e * gr;
       const k = r * MAP_W + c; let best = 0;
       for (let j = 1; j < 8; j++) if (w[j] > w[best]) best = j;
       ids[k] = best;
@@ -195,8 +197,15 @@ function buildSurfaceRoad() {
   g.setAttribute('road', g.attributes.uv); g.deleteAttribute('uv');
   const road = new THREE.Mesh(g, createSurfaceRoadMaterial(TRACK)); road.receiveShadow = true; scene.add(road);
 }
+// colour of the ground beside the road: snow, or last year's grass turning green where spring has come
+function groundTint(x, z, out) {
+  const s = TRACK.season(x, z), n = fbm(x * 0.045 + 40, z * 0.045, 3), g = smoothstep(0.62, 0.74, s * 0.62 + n * 0.62), y = smoothstep(0.45, 0.95, s + (vnoise(x * 0.11, z * 0.11) - 0.5) * 0.5);
+  out[0] = lerp(1, lerp(0.34, 0.17, y), g); out[1] = lerp(1, lerp(0.27, 0.27, y), g); out[2] = lerp(1, lerp(0.13, 0.06, y), g);
+  return g;
+}
 // snow banks next to mud get splashed
 function bankTint(k, L, out) {
+  if (TRACK.season) { const p = trackPoints[k], r = trackRights[k]; groundTint(p.x + r.x * L, p.z + r.z * L, out); return; }
   const a = Math.abs(L) - HALF_ROAD; let mud = 0;
   for (let d = -3; d <= 3; d++) { const s = roadSurface(idxWrap(k + d), Math.sign(L) * 9.5); if (s === MUD) mud += 1 / 7; else if (s === GRAVEL) mud += 0.3 / 7; }
   const m = mud * smoothstep(5, 0, a) * 0.85;

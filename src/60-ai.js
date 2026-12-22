@@ -45,6 +45,7 @@ useRacingLine();
 const spite = (P) => clamp(-(P.feel || 0) / 80, -0.35, 1);
 
 
+const _cqA = { ..._cq };
 class BotBrain {
   constructor(car, prof) { this.car = car; this.prof = prof; this.reset(); }
   reset() {
@@ -52,7 +53,7 @@ class BotBrain {
     this.plannedLane = this.car.lateral || 0; this.chosenLane = this.plannedLane;
     this.thinkTimer = Math.random() * 0.2; this.stuckTimer = 0; this.reverseTimer = 0; this.grudge = {};
     this.wobblePhase = Math.random() * 10; this.mistakeTimer = 4 + Math.random() * 8; this.mistake = 0;
-    this.takeRamp = null;
+    this.takeRamp = null; this.viaCut = false; this.cutLap = 0;
   }
   onHit(attacker, dmg) { this.grudge[attacker.id] = (this.grudge[attacker.id] || 0) + dmg * this.prof.grudge; }
   dsTo(idx) { return idxDelta(this.car.trackIdx, idx) * SAMPLE_LEN; }
@@ -70,7 +71,7 @@ class BotBrain {
     // attack
     const leaderPts = Math.max(...allRacers.map(r => r.totalPoints));
     for (const o of allRacers) {
-      if (o === car || !o.alive || o.finished) continue;
+      if (o === car || !o.alive || o.finished || o.onCut !== car.onCut) continue;
       const ds = this.dsTo(o.trackIdx); if (ds < -8 || ds > 48) continue;
       let sc = P.agg * dc.aggMul * (P.style === 'берсерк' || P.style === 'мисливець' ? 1.2 : 1);
       sc *= 1 + (o.hp < 45 ? 0.8 : 0) + (car.ramTimer > 0 ? 0.9 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.12 + spite(P) : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
@@ -93,7 +94,7 @@ class BotBrain {
     }
     // chips
     let nc = null, ncd = 1e9;
-    for (const c of chips) { if (!c.active || c.isMega || c.vy) continue; const ds = this.dsTo(c.trackIdx); if (ds > 6 && ds < 75 && ds < ncd) { ncd = ds; nc = c; } }
+    for (const c of chips) { if (!c.active || c.isMega || c.vy || c.cut) continue; const ds = this.dsTo(c.trackIdx); if (ds > 6 && ds < 75 && ds < ncd) { ncd = ds; nc = c; } }
     if (nc) { const u = P.chipBias * 0.95 * (1 - Math.abs(nc.lat - this.plannedLane) / 22) + cur('chip', nc); if (u > bestU) { bestU = u; best = 'chip'; bestT = nc; } }
     this.goal = best; this.target = bestT; this.goalScore = bestU;
     this.takeRamp = best === 'ramp' ? bestT : (this.takeRamp && this.dsTo(this.takeRamp.trackIdx) > -8 && this.dsTo(this.takeRamp.trackIdx) < 40 ? this.takeRamp : null);
@@ -103,7 +104,13 @@ class BotBrain {
     const car = this.car, P = this.prof, dc = DIFFICULTY[SETTINGS.difficulty];
     this.thinkTimer -= dt;
     if (this.thinkTimer <= 0) { this.thinkTimer = 0.18 + dc.reaction * 0.6 + Math.random() * 0.08; this.think(); }
-    const v = car.speed;
+    const v = car.speed, C = TRACK.cut;
+    if (C) { // the few who know the bog road make up their mind before every pass
+      const da = this.dsTo(C.i0);
+      if (!car.onCut && da > 12 && da < 110 && this.cutLap !== car.lap) { this.cutLap = car.lap; this.viaCut = !!P.cut && car.hp > 30 && Math.random() < 0.7; }
+      if (this.viaCut && !car.onCut && da < -(C.in * C.step + 25)) this.viaCut = false;
+      if (car.onCut || (this.viaCut && da < 60)) return this.driveCut(dt, da);
+    }
     const look = Math.round(clamp(7 + v * 0.42, 8, 28) / SAMPLE_LEN);
     const lookIdx = idxWrap(car.trackIdx + look);
     let desired = RL.off[lookIdx];
@@ -131,7 +138,7 @@ class BotBrain {
     for (let L = -lim; L <= lim + 0.01; L += 0.8) {
       let c = (L - desired) * (L - desired) * 0.09 + (L - this.chosenLane) * (L - this.chosenLane) * 0.03;
       for (const o of allRacers) {
-        if (o === car || o === attackTarget) continue;
+        if (o === car || o === attackTarget || o.onCut) continue;
         const ds = this.dsTo(o.trackIdx); if (ds < -2 || ds > 48) continue;
         const closing = v - (o.alive ? o.speed : 0);
         if (o.alive && closing < -1 && ds > 6) continue;
@@ -171,7 +178,42 @@ class BotBrain {
 
     // ---- steering: pure pursuit on the planned lane ----
     const p = trackPoints[lookIdx], r = trackRights[lookIdx];
-    const tx = p.x + r.x * this.plannedLane - car.pos.x, tz = p.z + r.z * this.plannedLane - car.pos.z;
+    return this.follow(dt, p.x + r.x * this.plannedLane, p.z + r.z * this.plannedLane, vt, RL.vmax[idxWrap(car.trackIdx + Math.round(60 / SAMPLE_LEN))], attackTarget);
+  }
+
+  // the bog road: approach lane, then its centre line, then back onto the racing line
+  driveCut(dt, da) {
+    const car = this.car, P = this.prof, dc = DIFFICULTY[SETTINGS.difficulty], C = TRACK.cut, v = car.speed, look = clamp(6 + v * 0.36, 7, 17);
+    const c = queryCut(C, car.pos.x, car.pos.z, _cqA), on = car.onCut || (c.u > 0.5 && c.dist < 5), u = on ? c.u + look : look - Math.max(0, da);
+    // keep off the cars and wrecks ahead
+    let off = 0, vt = Infinity;
+    for (const o of allRacers) {
+      if (o === car || o.onCut !== car.onCut) continue;
+      const ds = (o.pos.x - car.pos.x) * car._F.x + (o.pos.z - car.pos.z) * car._F.z, sd = (o.pos.x - car.pos.x) * c.rx + (o.pos.z - car.pos.z) * c.rz;
+      if (ds < 1 || ds > 20 || Math.abs(sd) > 3.2) continue;
+      if (!o.alive || o.speed < 4) { off = (c.lateral + sd) > 0 ? -2.6 : 2.6; vt = Math.min(vt, 9 + ds * 0.5); } else if (ds < 9) vt = Math.min(vt, o.speed + 1);
+    }
+    let x, z;
+    if (u < 0) { const i = idxWrap(car.trackIdx + Math.round(look / SAMPLE_LEN)), p = trackPoints[i], r = trackRights[i]; const l = lerp(C.lat0, car.lateral, clamp((da - 15) / 60, 0, 1)); x = p.x + r.x * l; z = p.z + r.z * l; }
+    else if (u > C.len) { const i = idxWrap(C.i1 + Math.round((u - C.len) / SAMPLE_LEN)), p = trackPoints[i], r = trackRights[i], l = lerp(C.lat1, RL.off[i], clamp((u - C.len) / 25, 0, 1)); x = p.x + r.x * l; z = p.z + r.z * l; }
+    else { const f = u / C.step, i = Math.min(C.n - 1, Math.floor(f)), p = C.points[i], q = C.points[i + 1], r = C.rights[i]; x = lerp(p.x, q.x, f - i) + r.x * off; z = lerp(p.z, q.z, f - i) + r.z * off; }
+    // speed: braking into the bends of the side road
+    if (!C.vmax) {
+      const g = Math.min(1, botGrip(MUD)) * 11, n = C.n; C.vmax = new Float32Array(n + 1).fill(50);
+      for (let i = 4; i <= n - 4; i++) { const a = C.tangents[i - 4], b = C.tangents[i + 4], k = Math.acos(clamp(a.x * b.x + a.z * b.z, -1, 1)) / (8 * C.step); C.vmax[i] = Math.min(50, Math.sqrt(g / Math.max(k, 1e-4))); }
+      for (let i = n - 1; i >= 0; i--) C.vmax[i] = Math.min(C.vmax[i], Math.sqrt(C.vmax[i + 1] ** 2 + 2 * 5 * C.step));
+    }
+    const cu = on ? c.u : -Math.max(0, da);
+    if (cu > -40) { const i = clamp(Math.round(Math.max(0, cu) / C.step), 0, C.n); vt = Math.min(vt, Math.sqrt(C.vmax[i] ** 2 + 2 * 7 * Math.max(0, -cu))); }
+    if (!on) for (let k = 0; k <= 20; k += 2) vt = Math.min(vt, RL.vmax[idxWrap(car.trackIdx + k)] + k * SAMPLE_LEN * 0.18);
+    vt *= dc.pace * P.skill * (car.cls.pace || 1);
+    this.plannedLane = this.chosenLane = car.onCut ? C.lat1 : car.lateral;
+    return this.follow(dt, x, z, vt, 0, null);
+  }
+
+  // steering, pedals, turbo and getting unstuck on the way to a point
+  follow(dt, gx, gz, vt, ahead, attackTarget) {
+    const car = this.car, P = this.prof, v = car.speed, tx = gx - car.pos.x, tz = gz - car.pos.z;
     const F = car._F, S = car._S;
     const alpha = Math.atan2(tx * S.x + tz * S.z, tx * F.x + tz * F.z);
     const Ld = Math.max(6, Math.hypot(tx, tz)), wb = 2.64 * car.cls.scale;
@@ -194,7 +236,6 @@ class BotBrain {
 
     // turbo decisions
     if (car.turbo > 35 && throttle > 0.9) {
-      const ahead = RL.vmax[idxWrap(car.trackIdx + Math.round(60 / SAMPLE_LEN))];
       if (ahead > v + (P.wild ? 2 : 8) && Math.abs(alpha) < 0.15 && car.turbo > (P.wild ? 36 : 55)) turbo = true;
       if (attackTarget && this.dsTo(attackTarget.trackIdx) < 20 && this.dsTo(attackTarget.trackIdx) > 2) turbo = true;
       if (this.takeRamp && this.dsTo(this.takeRamp.trackIdx) < 45 && v < 33) turbo = true;

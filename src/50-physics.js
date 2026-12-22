@@ -31,6 +31,13 @@ const DRIFT = { minSpeed: 9, keepSpeed: 6.5, angle: 0.62, coastAngle: 0.42, rear
 // tcs: slip (1 = best grip) that traction control allows normally, in a drift and in "pro"
 const TYRE = { relax: 0.55, wheelMass: 0.03, tcs: 1.2, tcsDrift: 2.6, tcsPro: 5, brake: 17 };
 
+// stiff, damp: the wall as a spring (rad/s) and damper (1 = no bounce at all); mu: how hard it rubs; maxDepth: it never gives more, m
+const WALL = { stiff: 30, damp: 0.8, mu: 0.16, logMu: 0.3, arenaMu: 0.2, maxDepth: 0.85 };
+const WALL_PROBES = [[-1, -1], [-1, -0.5], [-1, 0], [-1, 0.5], [-1, 1], [0, 1], [1, 1], [1, 0.5], [1, 0], [1, -0.5], [1, -1], [0, -1]]; // half widths, half lengths
+const _contacts = WALL_PROBES.concat([0, 0, 0, 0]).map(() => ({ p: new THREE.Vector3(), n: new THREE.Vector3(), t: new THREE.Vector3(), pen: 0, mu: 0 }));
+const _wj = new THREE.Vector3(), _wp = new THREE.Vector3(), _tqB = { ..._tq }, _cqB = { ..._cq };
+function addContact(i, x, z, nx, nz, pen, mu) { const c = _contacts[i]; c.p.set(x, 0, z); c.n.set(nx, 0, nz); c.t.set(-nz, 0, nx); c.pen = pen; c.mu = mu; return i + 1; }
+
 class Racer {
   constructor(id, isPlayer, profile, cls) {
     this.id = id; this.isPlayer = isPlayer; this.profile = profile; this.cls = cls;
@@ -85,6 +92,7 @@ class Racer {
     this.steer = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.turboActive = false;
     this.speed = 0; this.forwardSpeed = 0; this.lateralSpeed = 0; this.slipAudio = 0; this.gear = 'N';
     this.onGround = true; this.wheelsOnGround = 4; this.airTime = 0; this.upsideTimer = 0; this.stuckTimer = 0; this.wrongWayTimer = 0;
+    this.wallFree = 1; this.wallHit = 0; this.onCut = false; this.cuts = 0;
     this.alive = true; this.finished = false; this.finishRank = 0; this.finishTime = 0;
     this.hp = 100; this.turbo = 100; this.armorTimer = 0; this.ramTimer = 0;
     this.zones = { front: 100, rear: 100, left: 100, right: 100 };
@@ -242,7 +250,7 @@ class Racer {
       if (!wh.attached) { w.contact = false; w.comp = 0; continue; }
       this.localToWorld(wd.x * s, MOUNT_Y, wd.z * s, _p);
       const g = groundAt(_p.x, _p.z, this.trackIdx, _gW);
-      w.surf = g.surf;
+      w.surf = g.surf; w.edge = g.edge;
       const uy = Math.max(0.25, U.y);
       if (this.speed > 1) g.h += surfaceBump(g.surf, _p.x, _p.z); // ruts and stones shake the suspension
       const d = (_p.y - g.h) / uy;
@@ -318,7 +326,7 @@ class Racer {
       w.slip = clamp(Math.abs(Math.atan2(vLat, av + 2.5)) * 2.2 + clamp((Math.abs(sx) - 1.3) * 0.35, 0, 0.85) * Math.min(1, Math.max(av, Math.abs(w.u)) / 3), 0, 1);
       slipSum += w.slip;
       // soft ground also has to be ploughed through
-      if (av > 0.05) Fx -= Math.sign(vLong) * Math.min((surf.roll * Math.min(1, av) + surf.plough * av) * m * 0.25, av * m * 0.25 / dt * 0.5);
+      if (av > 0.05) Fx -= Math.sign(vLong) * Math.min((surf.roll * (w.surf === BANK || w.surf === GRASS ? 0.35 + 1.4 * w.edge : 1) * Math.min(1, av) + surf.plough * av) * m * 0.25, av * m * 0.25 / dt * 0.5);
       Fy -= vLat * surf.plough * 1.4 * m * 0.25;
       _t1.copy(_wf).multiplyScalar(Fx).addScaledVector(_ws, Fy);
       _force.add(_t1);
@@ -452,54 +460,76 @@ class Racer {
     }
   }
 
+  // ---------- edge of the road ----------
+  // Points around the body that stick out past the wall become contacts. The wall gives way like a spring with a damper and
+  // rubs along the car: a glancing touch straightens the car up and lets it slide on, a head-on one eats the speed without a bounce.
   resolveBarrier() {
-    const F = this._F, S = this._S;
-    let nx, nz, pen;
+    const F = this._F, S = this._S, x = this.pos.x, z = this.pos.z, reach = Math.hypot(this.halfL, this.halfW) + 0.1;
+    let n = 0;
     if (MODE === 'arena') { // circular wall
-      const dx = this.pos.x - ARENA.cx, dz = this.pos.z - ARENA.cz, r = Math.hypot(dx, dz) || 1;
-      const ox = dx / r, oz = dz / r;
-      const ext = Math.abs(F.x * ox + F.z * oz) * this.halfL + Math.abs(S.x * ox + S.z * oz) * this.halfW;
-      const limit = ARENA.wallR - ext;
-      if (r <= limit) return;
-      nx = -ox; nz = -oz; pen = r - limit;
+      if (Math.hypot(x - ARENA.cx, z - ARENA.cz) + reach < ARENA.wallR) return this.leaveWall();
+      for (const [a, b] of WALL_PROBES) {
+        const px = x + S.x * a * this.halfW + F.x * b * this.halfL, pz = z + S.z * a * this.halfW + F.z * b * this.halfL, dx = px - ARENA.cx, dz = pz - ARENA.cz, r = Math.hypot(dx, dz);
+        if (r > ARENA.wallR) n = addContact(n, px, pz, -dx / r, -dz / r, r - ARENA.wallR, WALL.arenaMu);
+      }
     } else {
-      const q = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC);
-      const ext = Math.abs(F.x * q.rx + F.z * q.rz) * this.halfL + Math.abs(S.x * q.rx + S.z * q.rz) * this.halfW;
-      const limit = BARRIER_LAT - ext;
-      const absLat = Math.abs(q.lateral);
-      if (absLat <= limit) return;
-      const sign = Math.sign(q.lateral); nx = -q.rx * sign; nz = -q.rz * sign; // normal pointing back to track
-      pen = absLat - limit;
-    }
-    this.pos.x += nx * pen; this.pos.z += nz * pen;
-    // contact point: the corner furthest outward
-    let best = -1e9; _p.set(0, 0, 0);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      this.localToWorld(sx * this.halfW, 0, sz * this.halfL, _t1);
-      const o = -(_t1.x * nx + _t1.z * nz);
-      if (o > best) { best = o; _p.copy(_t1); }
-    }
-    _p.y = this.pos.y;
-    this.pointVelocity(_p, _v);
-    const vn = _v.x * nx + _v.z * nz;
-    if (vn >= 0) return;
-    _t2.set(nx, 0, nz);
-    const jn = -(1 + 0.22) * vn / this.invMassAt(_p, _t2);
-    // tangential friction
-    const tx = _v.x - vn * nx, tz = _v.z - vn * nz, tl = Math.hypot(tx, tz);
-    _t1.set(nx * jn, 0, nz * jn);
-    if (tl > 0.01) { const jt = Math.min(jn * 0.3, tl * this.mass * 0.3); _t1.x -= tx / tl * jt; _t1.z -= tz / tl * jt; }
-    this.applyImpulse(_p, _t1, 0.45);
-    const imp = -vn;
-    if (imp > 3) {
-      emitSparks(_p.x, _p.y + 0.2, _p.z, Math.round(4 + imp), 8);
-      emitSnowSpray(_p.x, _p.y - 0.3, _p.z, -nx * 4, -nz * 4, 6, 1.2);
-      if (this.isPlayer) { audio.playCrash(Math.min(0.8, imp / 20)); STATE.shake = Math.max(STATE.shake, Math.min(0.6, imp * 0.035)); }
-      if (imp > 9) {
-        const zone = this.zoneOfWorldPoint(_p);
-        this.applyDamage(zone, (imp - 8) * 0.9, null, _p);
+      const C = TRACK.cut, c = C && inCutBox(C, x, z) ? queryCut(C, x, z, _cqB) : null, nearCut = c && c.dist < C.wall + 4;
+      const m = nearCut && c.deep ? null : queryMain(x, z, this.trackIdx, _tqB), byMain = m && m.dist + reach > BARRIER_LAT, byCut = nearCut && (!m || m.dist > HALF_ROAD - 3);
+      if (!byMain && !(byCut && !m && c.dist + reach > C.wall)) return this.leaveWall();
+      for (const [a, b] of WALL_PROBES) {
+        const dx = S.x * a * this.halfW + F.x * b * this.halfL, dz = S.z * a * this.halfW + F.z * b * this.halfL;
+        const lm = m ? m.lateral + dx * m.rx + dz * m.rz : 0, om = m ? Math.abs(lm) - BARRIER_LAT : 99;
+        const lc = byCut ? c.lateral + dx * c.rx + dz * c.rz : 0, oc = byCut ? Math.abs(lc) - C.wall : 99;
+        if (om <= 0 || oc <= 0) continue; // on the main road or on the side road
+        if (oc < om) n = addContact(n, x + dx, z + dz, -c.rx * Math.sign(lc), -c.rz * Math.sign(lc), oc, WALL.logMu);
+        else { n = addContact(n, x + dx, z + dz, -m.rx * Math.sign(lm), -m.rz * Math.sign(lm), om, WALL.mu); if (om > 0.05) pushBarrier(m.idx + Math.round((dx * m.tx + dz * m.tz) / SAMPLE_LEN), Math.sign(lm), Math.min(0.9, om)); }
+      }
+      if (byCut) for (const p of C.posts) { // stumps at the corners of the mouths
+        const dx = p.x - x, dz = p.z - z, a = clamp(dx * S.x + dz * S.z, -this.halfW, this.halfW), b = clamp(dx * F.x + dz * F.z, -this.halfL, this.halfL);
+        const px = x + S.x * a + F.x * b, pz = z + S.z * a + F.z * b, ex = px - p.x, ez = pz - p.z, d = Math.hypot(ex, ez);
+        if (d < p.r && d > 1e-4) n = addContact(n, px, pz, ex / d, ez / d, p.r - d, WALL.logMu);
       }
     }
+    if (n) this.solveWall(n); else this.leaveWall();
+  }
+  leaveWall() { this.wallFree = Math.min(1, this.wallFree + FIXED_DT); this.wallHit = 0; }
+  solveWall(n) {
+    const dt = FIXED_DT; let deep = 0, hit = 0, at = null, slide = 0;
+    for (let i = 0; i < n; i++) {
+      const c = _contacts[i]; c.p.y = this.pos.y - 0.12; // bumper height, a little below the centre of mass
+      const inv = this.invMassAt(c.p, c.n), me = 1 / inv, k = me * WALL.stiff * WALL.stiff, d = 2 * me * WALL.damp * WALL.stiff;
+      c.g = 1 / (dt * (d + dt * k)); c.bias = c.pen * dt * k * c.g; c.M = 1 / (inv + c.g); c.Mt = 1 / this.invMassAt(c.p, c.t); c.jn = c.jt = 0;
+      this.pointVelocity(c.p, _v); c.vn = -_v.dot(c.n); if (c.vn > hit) { hit = c.vn; at = c; } slide = Math.max(slide, Math.abs(_v.dot(c.t)));
+      if (c.pen > deep) { deep = c.pen; if (!at) at = c; }
+    }
+    for (let it = 0; it < 6; it++) for (let i = 0; i < n; i++) {
+      const c = _contacts[i];
+      this.pointVelocity(c.p, _v); let j = Math.max(0, c.jn + (c.bias - _v.dot(c.n) - c.g * c.jn) * c.M); const dj = j - c.jn; c.jn = j;
+      this.applyImpulse(c.p, _wj.copy(c.n).multiplyScalar(dj));
+      this.pointVelocity(c.p, _v); const lim = c.jn * c.mu; j = clamp(c.jt - _v.dot(c.t) * c.Mt, -lim, lim); const dt2 = j - c.jt; c.jt = j;
+      this.applyImpulse(c.p, _wj.copy(c.t).multiplyScalar(dt2));
+    }
+    if (deep > WALL.maxDepth) for (let i = 0; i < n; i++) { const c = _contacts[i]; if (c.pen === deep) { this.pos.x += c.n.x * (deep - WALL.maxDepth); this.pos.z += c.n.z * (deep - WALL.maxDepth); break; } }
+    if (!at) return;
+    // one crash = one bang: a new one counts after a gap, or when another corner slams in much harder
+    if (hit > 2.5 && (this.wallFree > 0.2 || hit > this.wallHit * 1.4 + 3)) this.wallImpact(at, hit);
+    this.wallHit = Math.max(this.wallHit * 0.97, hit); this.wallFree = 0;
+    this.scrapeTimer += dt;
+    if (slide > 6 && this.scrapeTimer > 0.06) {
+      this.scrapeTimer = 0; const k = Math.min(1, slide / 30);
+      if (Math.random() < 0.4 + k * 0.5) emitSparks(at.p.x, at.p.y, at.p.z, 1 + Math.round(k * 2), 5);
+      emitSurfaceSpray(this.edgeSurface, at.p.x, at.p.y - 0.4, at.p.z, -this.vel.x * 0.4, -this.vel.z * 0.4, 0.8 + k * 0.5, 0.6);
+      if (this.isPlayer && this.alive) { audio.playScrape(0.4 + k * 0.6); STATE.shake = Math.max(STATE.shake, 0.05 + k * 0.07); }
+    }
+  }
+  get edgeSurface() { return MODE !== 'arena' && TRACK.season && TRACK.season(this.pos.x, this.pos.z) > 0.5 ? GRASS : SNOW; }
+  wallImpact(c, v) {
+    const p = _wp.copy(c.p), k = Math.min(1, v / 24);
+    emitSparks(p.x, p.y + 0.2, p.z, Math.round(2 + v * 0.8), 8);
+    for (let i = 0; i < 4 + v * 0.7; i++) emitSurfaceSpray(this.edgeSurface, p.x, p.y - 0.3, p.z, c.n.x * v * 0.7, c.n.z * v * 0.7, 0.8 + k * 0.9, 0.6);
+    if (this.isPlayer) { audio.playCrash(0.15 + k * 0.75); STATE.shake = Math.max(STATE.shake, Math.min(0.9, v * 0.04)); }
+    // only the speed into the wall hurts, so scraping along costs time but not the car
+    if (v > 7) this.applyDamage(this.zoneOfWorldPoint(p), Math.pow(v - 7, 1.2) * 0.62, null, p);
   }
 
   resolveRampWalls() {
@@ -572,7 +602,7 @@ class Racer {
       return;
     }
     const q = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC);
-    const lat = clamp(q.lateral, -HALF_ROAD + 3, HALF_ROAD - 3) * (flipped ? 1 : 0.4);
+    const hw = q.cut ? TRACK.cut.half - 1.6 : HALF_ROAD - 3, lat = clamp(q.lateral, -hw, hw) * (flipped ? 1 : 0.4);
     // keep away from ramps
     let x = q.px + q.rx * lat, z = q.pz + q.rz * lat;
     this.pos.set(x, q.y + COM_H + 0.6, z);
@@ -663,7 +693,12 @@ class Racer {
     const prevIdx = this.trackIdx;
     this.trackIdx = q.idx; this.trackS = q.s; this.lateral = q.lateral; this.groundY = q.y;
     this.trackTx = q.tx; this.trackTz = q.tz;
+    const was = this.onCut; this.onCut = q.cut;
     if (!this.alive) return;
+    if (q.cut && !was) this.cutFrom = q.u;
+    if (was && !q.cut && this.cutFrom < TRACK.cut.len * 0.35 && this.cutU > TRACK.cut.len * 0.65) this.cuts++;
+    if (q.cut) this.cutU = q.u;
+    if (q.cut && this.isPlayer && !SETTINGS.cutFound && STATE.phase === 'racing' && q.u > TRACK.cut.len * 0.3) { SETTINGS.cutFound = true; saveSettings(); buildMinimapBase(); showToast('Секретна дорога! Тепер вона є на мапі', 'gold', 3000); }
     const d = idxDelta(this.maxIdxThisLap, this.trackIdx);
     if (d > 0 && d < 40 && this.trackIdx > this.maxIdxThisLap) this.maxIdxThisLap = this.trackIdx;
     if (prevIdx > TRACK_SAMPLES * 0.85 && this.trackIdx < TRACK_SAMPLES * 0.15 && this.maxIdxThisLap > TRACK_SAMPLES * 0.65) this.completeLap();
