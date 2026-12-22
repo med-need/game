@@ -135,6 +135,7 @@ const skidMat = new THREE.ShaderMaterial({
   fragmentShader: `uniform vec3 color; varying float vA; void main(){ gl_FragColor=vec4(color, vA);
 #include <colorspace_fragment>
  }`,
+  side: THREE.DoubleSide, // the ribbon quads wind downwards, so single-sided they were culled and never seen
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
 });
 const skidMesh = new THREE.Mesh(skidGeo, skidMat); skidMesh.frustumCulled = false; skidMesh.renderOrder = 1; scene.add(skidMesh);

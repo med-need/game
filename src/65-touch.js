@@ -24,15 +24,36 @@ steerZone.addEventListener('pointerdown', (e) => {
 steerZone.addEventListener('pointermove', (e) => { if (e.pointerId === steerPointer) steerFromPointer(e); });
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) steerZone.addEventListener(t, (e) => { if (e.pointerId === steerPointer) { steerPointer = null; setSteer(0); } });
 
-const TOUCH_BUTTONS = { 'tc-brake': 'down', 'tc-drift': 'handbrake', 'tc-turbo': 'turbo' };
-for (const id in TOUCH_BUTTONS) {
-  const b = $(id), set = (v) => { INPUT[TOUCH_BUTTONS[id]] = v; b.classList.toggle('pressed', v); };
-  b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(true); });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => set(false));
+// pedals: every finger drives the pedal it is on, so a thumb can roll from gas to brake
+const pedalZone = $('tc-pedals'), pedalFingers = new Map();
+function syncPedals() {
+  const on = new Set(pedalFingers.values());
+  INPUT.down = on.has('brake'); INPUT.up = on.has('gas');
+  $('tc-brake').classList.toggle('pressed', INPUT.down); $('tc-gas').classList.toggle('pressed', INPUT.up);
 }
+const pedalAt = (e) => (e.clientX < $('tc-gas').getBoundingClientRect().left - 2 ? 'brake' : 'gas');
+pedalZone.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); pedalZone.setPointerCapture(e.pointerId);
+  const pedal = pedalAt(e); pedalFingers.set(e.pointerId, pedal); if (pedal === 'gas') gasPressed(); syncPedals();
+});
+pedalZone.addEventListener('pointermove', (e) => { if (pedalFingers.has(e.pointerId)) { pedalFingers.set(e.pointerId, pedalAt(e)); syncPedals(); } });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pedalZone.addEventListener(t, (e) => { if (pedalFingers.delete(e.pointerId)) syncPedals(); });
+
+// two quick presses on the gas switch the turbo on (touch and keyboard);
+// it runs until the gas is released, or with auto-gas until the next press; braking or an empty tank also ends it
+const DOUBLE_TAP_MS = 320;
+let lastGasPress = -1e9;
+function gasPressed() {
+  const now = performance.now();
+  if (INPUT.boost) { INPUT.boost = false; lastGasPress = -1e9; }
+  else if (now - lastGasPress < DOUBLE_TAP_MS && player && player.turbo > 8) { INPUT.boost = true; lastGasPress = -1e9; }
+  else lastGasPress = now;
+}
+$('tc-auto').addEventListener('click', () => setAutoGas(!autoGasOn()));
+
 function releaseTouch() {
   steerPointer = null; setSteer(0);
-  for (const id in TOUCH_BUTTONS) { INPUT[TOUCH_BUTTONS[id]] = false; $(id).classList.remove('pressed'); }
+  pedalFingers.clear(); syncPedals(); INPUT.boost = false;
 }
 function showTouchControls(on) {
   releaseTouch();
@@ -45,7 +66,7 @@ document.addEventListener('contextmenu', (e) => { if (CONFIG.isTouch) e.preventD
 let stuckTime = 0;
 function updateRecoverButton(dt) {
   if (!CONFIG.isTouch) return;
-  const stuck = STATE.phase === 'racing' && player.alive && !player.finished && player.speed < 1.5 && !INPUT.down;
+  const stuck = STATE.phase === 'racing' && player.alive && !player.finished && player.speed < 1.5 && player.throttle > 0;
   stuckTime = stuck ? stuckTime + dt : 0;
   $('tc-recover').classList.toggle('show', stuckTime > 1.5);
 }

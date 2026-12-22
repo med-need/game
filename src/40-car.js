@@ -64,8 +64,8 @@ function makeLiveryTexture(primary, accent, number, name) {
     ctx.fillStyle = a; ctx.beginPath(); ctx.moveTo(0, h * 0.62); ctx.lineTo(w, h * 0.25); ctx.lineTo(w, h * 0.45); ctx.lineTo(0, h * 0.82); ctx.fill();
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, h - 16, w, 16);
     ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(w * 0.5, h * 0.48, 40, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#0b1220'; ctx.font = '900 52px Unbounded, Inter, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(number), w * 0.5, h * 0.5);
-    ctx.fillStyle = '#ffffff'; ctx.font = '800 22px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(name, 18, h - 30);
+    ctx.fillStyle = '#0b1220'; ctx.font = '900 52px "Roboto Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(number), w * 0.5, h * 0.5);
+    ctx.fillStyle = '#ffffff'; ctx.font = '800 22px "Roboto Condensed", sans-serif'; ctx.textAlign = 'left'; ctx.fillText(name, 18, h - 30);
   });
 }
 
