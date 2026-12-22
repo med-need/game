@@ -282,7 +282,7 @@ function careerFinish(sorted) {
   for (const t of out.lines) addNews(t);
   out.rating = [C.prev, C.rating]; out.table16 = [before, mp + 1];
   for (let i = e.lg + 1; i < LEAGUES.length; i++) if (totalStars() >= LEAGUES[i].need && totalStars() - out.newStars.length < LEAGUES[i].need) out.unlocked = LEAGUES[i].name;
-  const win = sorted[0]; if (!win.isPlayer) out.quote = [win.profile.name, win.profile.say.win];
+  const win = sorted[0]; if (!win.isPlayer) out.quote = [win.profile.name, win.profile.say.win, win.profile.id];
   saveCareer();
   return out;
 }
@@ -302,6 +302,6 @@ let lastSay = -99;
 function rivalSays(r, what) {
   const say = r.profile.say; if (!say || r.isPlayer || STATE.phase !== 'racing' || (what === 'hit' && STATE.elapsed - lastSay < 5)) return;
   lastSay = STATE.elapsed;
-  if (what === 'hit' && r.alive) { r.tagEl.innerHTML = `<span>${say.hit}</span>`; r.tagEl.classList.add('talk'); r.sayUntil = STATE.elapsed + 2.6; }
+  if (what === 'hit' && r.alive) { r.tagEl.innerHTML = `<span>${faceHtml(r.profile.id)}${say.hit}</span>`; r.tagEl.classList.add('talk'); r.sayUntil = STATE.elapsed + 2.6; }
   else addKillfeed(`${r.profile.name}: «${say[what]}»`, '');
 }

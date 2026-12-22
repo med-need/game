@@ -672,6 +672,37 @@ function buildTrees() {
 }
 function setTreeShadows(on) { treeMesh.forEach(t => t.castShadow = on); }
 
+// advertising boards behind the barriers, turned a little towards the oncoming cars
+let sponsorMats = null; // shared by all tracks
+function getSponsorMats() {
+  return sponsorMats || (sponsorMats = SPONSORS.map(([name, line], i) => {
+    const tex = canvasTex(768, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = i % 2 ? '#1d4e89' : '#0e1a2b'; ctx.fillRect(10, 10, w - 20, h - 20);
+      drawSponsor(ctx, i, 26, 22, 212);
+      ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff'; ctx.font = '900 84px "Roboto Condensed", sans-serif'; ctx.fillText(name, 258, 104, w - 288);
+      ctx.fillStyle = '#ffc83d'; ctx.font = '700 48px "Roboto Condensed", sans-serif'; ctx.fillText(line, 258, 182, w - 288);
+    });
+    const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.1 });
+    NIGHT_EMISSIVES.push({ mat: m, day: 0.1, night: 0.6 });
+    return m;
+  }));
+}
+function buildSponsorBoards() {
+  const mats = getSponsorMats(), pole = new THREE.MeshStandardMaterial({ color: 0x2a3550, roughness: 0.5, metalness: 0.6 });
+  const poleG = new THREE.CylinderGeometry(0.12, 0.12, 4, 6), panelG = new THREE.BoxGeometry(7.2, 2.4, 0.16);
+  const busy = (i) => TRACK.signs.some(s => Math.abs(idxWrap(s.at - i + 240) - 240) < 7) || Math.abs((i - 10) % 34) < 4 || Math.abs((i - 10) % 34) > 30 || i < 30 || i > 470;
+  for (let n = 0; n < 9; n++) {
+    let i = 34 + n * 49; while (busy(i)) i++;
+    const side = n % 2 ? 1 : -1, p = trackPoints[i], r = trackRights[i], t = trackTangents[i], out = BARRIER_LAT + 5.8, L = side * out, g = new THREE.Group();
+    g.position.set(p.x + r.x * L, p.y + bankProfile(out - HALF_ROAD), p.z + r.z * L);
+    g.scale.setScalar(1.25);
+    g.rotation.y = Math.atan2(-t.x - r.x * side * 0.4, -t.z - r.z * side * 0.4);
+    for (const px of [-2.6, 2.6]) { const c = new THREE.Mesh(poleG, pole); c.position.set(px, 1.4, -0.16); g.add(c); }
+    const m = mats[(n + (TRACK.thaw ? 4 : 0)) % 9], panel = new THREE.Mesh(panelG, [pole, pole, pole, pole, m, m]); panel.position.y = 3.3; panel.castShadow = true; g.add(panel);
+    scene.add(g);
+  }
+}
+
 function buildGrandstand() {
   const i = 14, p = trackPoints[i], r = trackRights[i], t = trackTangents[i];
   const side = 1, L = side * (BARRIER_LAT + 9);
@@ -772,6 +803,7 @@ function buildTrackWorld() {
     buildGrandstand();
     buildRampMeshes(RAMPS);
     if (TRACK.map) buildSurfaceSigns();
+    buildSponsorBoards();
   });
   raceGroup.add(TRACK.group);
 }
