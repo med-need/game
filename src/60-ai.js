@@ -41,7 +41,9 @@ function computeRacingLine() {
 }
 useRacingLine();
 
-const _aiv = new THREE.Vector3();
+// career: an old score with the player makes them the preferred target, respect does the opposite
+const spite = (P) => clamp(-(P.feel || 0) / 80, -0.35, 1);
+
 
 class BotBrain {
   constructor(car, prof) { this.car = car; this.prof = prof; this.reset(); }
@@ -71,7 +73,7 @@ class BotBrain {
       if (o === car || !o.alive || o.finished) continue;
       const ds = this.dsTo(o.trackIdx); if (ds < -8 || ds > 48) continue;
       let sc = P.agg * dc.aggMul * (P.style === 'берсерк' || P.style === 'мисливець' ? 1.2 : 1);
-      sc *= 1 + (o.hp < 45 ? 0.8 : 0) + (car.ramTimer > 0 ? 0.9 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.12 : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
+      sc *= 1 + (o.hp < 45 ? 0.8 : 0) + (car.ramTimer > 0 ? 0.9 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.12 + spite(P) : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
       sc *= 1 - Math.max(0, ds) / 60;
       if (car.hp < 35 && car.armorTimer <= 0) sc *= 0.4;
       if (o.armorTimer > 0) sc *= 0.35;
@@ -133,7 +135,7 @@ class BotBrain {
         const ds = this.dsTo(o.trackIdx); if (ds < -2 || ds > 48) continue;
         const closing = v - (o.alive ? o.speed : 0);
         if (o.alive && closing < -1 && ds > 6) continue;
-        const ol = o.lateral, margin = car.halfW + o.halfW + (o.alive ? 1.3 : 2.4);
+        const ol = o.lateral, margin = car.halfW + o.halfW + (o.alive ? (P.style === 'чистюля' ? 1.9 : 1.3) : 2.4);
         const dl = Math.abs(L - ol);
         if (dl < margin) c += (o.alive ? 40 : 160) * (1 - Math.max(0, ds) / 50) * (1 - dl / margin * 0.6);
       }
@@ -155,7 +157,7 @@ class BotBrain {
     let vt = Infinity;
     const brakeLook = Math.round(clamp(v * 1.4, 10, 80) / SAMPLE_LEN);
     for (let k = 0; k <= brakeLook; k += 2) vt = Math.min(vt, RL.vmax[idxWrap(car.trackIdx + k)] + k * SAMPLE_LEN * 0.18);
-    vt *= dc.pace * P.skill * (car.cls.top / 44.5) ** 0.5;
+    vt *= dc.pace * P.skill * (car.cls.top / 44.5) ** 0.5 * (car.cls.pace || 1);
     vt *= 1 - Math.min(0.25, Math.abs(this.plannedLane - RL.off[lookIdx]) * 0.012);
     if (attackTarget && this.dsTo(attackTarget.trackIdx) < 18) vt *= 1.08;
     if (this.takeRamp) { const ds = this.dsTo(this.takeRamp.trackIdx); if (ds > 0 && ds < 60) vt = Math.max(vt, 30); }
@@ -165,7 +167,7 @@ class BotBrain {
       vt *= 1 + clamp(gap / 150, -1, 1) * dc.rubber;
     }
     if (this.mistake > 0) { this.mistake -= dt; vt *= 1.12; }
-    else { this.mistakeTimer -= dt; if (this.mistakeTimer <= 0) { this.mistakeTimer = 6 + Math.random() * 14 / dc.pace; if (Math.random() < (1 - P.skill) * 4 + dc.reaction) this.mistake = 0.8; } }
+    else { this.mistakeTimer -= dt; if (this.mistakeTimer <= 0) { this.mistakeTimer = 6 + Math.random() * 14 / dc.pace; if (Math.random() < (1 - P.skill) * 4 + dc.reaction + (P.wild || 0) * 0.3) this.mistake = 0.8; } }
 
     // ---- steering: pure pursuit on the planned lane ----
     const p = trackPoints[lookIdx], r = trackRights[lookIdx];
@@ -193,7 +195,7 @@ class BotBrain {
     // turbo decisions
     if (car.turbo > 35 && throttle > 0.9) {
       const ahead = RL.vmax[idxWrap(car.trackIdx + Math.round(60 / SAMPLE_LEN))];
-      if (ahead > v + 8 && Math.abs(alpha) < 0.15 && car.turbo > 55) turbo = true;
+      if (ahead > v + (P.wild ? 2 : 8) && Math.abs(alpha) < 0.15 && car.turbo > (P.wild ? 36 : 55)) turbo = true;
       if (attackTarget && this.dsTo(attackTarget.trackIdx) < 20 && this.dsTo(attackTarget.trackIdx) > 2) turbo = true;
       if (this.takeRamp && this.dsTo(this.takeRamp.trackIdx) < 45 && v < 33) turbo = true;
     }
@@ -248,7 +250,7 @@ class ArenaBrain {
       if (o === car || !o.alive || opening) continue;
       const d = this.dist(o.pos.x, o.pos.z);
       let sc = P.agg * dc.aggMul * styleK * 1.15;
-      sc *= 1 + (o.hp < 40 ? 0.7 : 0) + (car.ramTimer > 0 ? 0.8 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.15 : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
+      sc *= 1 + (o.hp < 40 ? 0.7 : 0) + (car.ramTimer > 0 ? 0.8 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.15 + spite(P) : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
       sc /= 1 + d / 45;
       if (car.hp < 35 && car.armorTimer <= 0) sc *= 0.45;
       if (o.armorTimer > 0) sc *= 0.35;
@@ -381,7 +383,7 @@ class ArenaBrain {
     // and slow enough that the speed-sensitive steering lock can still make the arc
     const wb0 = 2.64 * car.cls.scale, needLock = Math.atan(wb0 / Math.max(1, R));
     if (Math.abs(alpha) < 1.25) vt = Math.min(vt, Math.max(7, (0.6 * car.cls.steer / Math.max(0.05, needLock) - 1) / 0.085));
-    vt *= dc.pace * (0.9 + P.skill * 0.1) * Math.sqrt(car.cls.top / 44.5);
+    vt *= dc.pace * (0.9 + P.skill * 0.1) * Math.sqrt(car.cls.top / 44.5) * (car.cls.pace || 1);
 
     // steering: pure pursuit + bias + yaw damping
     const wb = 2.64 * car.cls.scale, maxLock = maxSteerLock(car);

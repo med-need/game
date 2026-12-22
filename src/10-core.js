@@ -1,5 +1,5 @@
 // =====================================================================
-//  ЗИМОВЕ РАЛІ 3D 2.0 — ПЕРЕГОНИ + ВИЖИВАННЯ
+//  ЗИМОВЕ РАЛІ 3D 3.0 — КАР'ЄРА, ПЕРЕГОНИ, АРЕНА
 //  Single-file build. Sources live in /src, assembled by tools/build.sh
 // =====================================================================
 import * as THREE from 'three';
@@ -51,17 +51,12 @@ const CAR_CLASSES = [
 ];
 const PLAYER_COLORS = [
   { p: 0xf1f5f9, a: 0xdc2626 }, { p: 0xdc2626, a: 0xf8fafc }, { p: 0xff6b2c, a: 0x111827 },
-  { p: 0x0ea5e9, a: 0xfacc15 }, { p: 0x111827, a: 0x84cc16 }, { p: 0x7c3aed, a: 0xf8fafc }
+  { p: 0x0ea5e9, a: 0xfacc15 }, { p: 0x111827, a: 0x84cc16 }, { p: 0x7c3aed, a: 0xf8fafc },
+  // career only, bought in the garage
+  { p: 0x0f766e, a: 0xfde68a, cost: 300 }, { p: 0xfacc15, a: 0x111827, cost: 300 }, { p: 0xf472b6, a: 0x4c1d95, cost: 300 },
+  { p: 0x064e3b, a: 0xd9f99d, cost: 500 }, { p: 0x1e1b4b, a: 0x22d3ee, cost: 500 }, { p: 0x92702a, a: 0x0b1220, cost: 900 }
 ];
 
-// Bot personalities. agg = aggression, skill = driving precision, grudge = revenge tendency
-const BOT_PROFILES = [
-  { name: 'ШТОРМ', primary: 0x2563eb, accent: 0xf8fafc, hex: '#3b82f6', cls: 1, agg: 0.25, skill: 0.99, rampBias: 0.55, chipBias: 0.95, grudge: 0.2, style: 'гонщик' },
-  { name: 'ВОЛК', primary: 0x475569, accent: 0xfacc15, hex: '#eab308', cls: 0, agg: 0.58, skill: 0.95, rampBias: 0.4, chipBias: 0.55, grudge: 0.5, style: 'мисливець' },
-  { name: 'СКАЛА', primary: 0x15803d, accent: 0xfacc15, hex: '#22c55e', cls: 2, agg: 0.62, skill: 0.93, rampBias: 0.25, chipBias: 0.4, grudge: 0.6, style: 'блокувальник' },
-  { name: 'БУРАН', primary: 0xf8fafc, accent: 0xf97316, hex: '#f97316', cls: 1, agg: 0.66, skill: 0.95, rampBias: 0.95, chipBias: 0.75, grudge: 0.4, style: 'каскадер' },
-  { name: 'ГРІЗЛІ', primary: 0x881337, accent: 0xfacc15, hex: '#e11d48', cls: 2, agg: 0.9, skill: 0.92, rampBias: 0.35, chipBias: 0.3, grudge: 0.9, style: 'берсерк' }
-];
 const DIFFICULTY = {
   easy:   { pace: 0.86, reaction: 0.30, aggMul: 0.6, dmgToPlayer: 0.7, rubber: 0.05 },
   normal: { pace: 0.95, reaction: 0.18, aggMul: 1.0, dmgToPlayer: 1.0, rubber: 0.03 },
@@ -71,10 +66,10 @@ const DIFFICULTY = {
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
   carClass: 1, color: 0, track: 'thaw', difficulty: 'normal', laps: 3, tod: 'day', assist: 'arcade',
-  quality: 'auto', camera: 0, sound: true, mode: 'race', steering: 'buttons', autoGas: null
+  quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // 'race' | 'arena'
-function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(SETTINGS)); } catch (e) {} }
+function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(HELD ? { ...SETTINGS, ...HELD } : SETTINGS)); } catch (e) {} }
 
 const CONFIG = {
   autoLevel: 0,             // 0 = high, 1 = medium, 2 = low (used when quality = auto)

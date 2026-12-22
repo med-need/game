@@ -34,7 +34,7 @@ const TYRE = { relax: 0.55, wheelMass: 0.03, tcs: 1.2, tcsDrift: 2.6, tcsPro: 5,
 class Racer {
   constructor(id, isPlayer, profile, cls) {
     this.id = id; this.isPlayer = isPlayer; this.profile = profile; this.cls = cls;
-    this.model = createCarModel(profile, id === 0 ? 1 : id + 6, cls.scale);
+    this.model = createCarModel(profile, profile.num || (id === 0 ? 1 : id + 6), cls.scale);
     scene.add(this.model.root);
     this.mass = cls.mass; this.invMass = 1 / this.mass;
     const s = cls.scale; this.halfW = 0.97 * s; this.halfL = 2.18 * s;
@@ -48,12 +48,20 @@ class Racer {
     this.tagEl = null;
     if (!isPlayer) {
       const el = document.createElement('div'); el.className = 'rival-tag';
-      el.innerHTML = `${profile.name}`;
+      el.textContent = profile.name;
       $('rival-tags-layer').appendChild(el);
       this.tagEl = el;
     }
     this.brain = null;
     this.reset();
+  }
+  dispose() { // the league swaps cars all the time, so give the GPU memory back
+    const m = this.model;
+    for (const o of [m.root, m.shadowMesh, m.scorchMesh]) scene.remove(o);
+    m.body.geometry.dispose(); m.shadowMesh.geometry.dispose(); m.scorchMesh.geometry.dispose(); m.spot.dispose();
+    for (const t of [m.liveryMat, m.topMat]) if (t) t.map.dispose();
+    for (const t of [m.paint, m.accent, m.liveryMat, m.topMat, m.headMat, m.tailMat, m.podLampMat, m.flameMat, m.armorMat, m.ramMat, m.shadowMat, m.scorchMesh.material]) if (t) t.dispose();
+    if (this.tagEl) this.tagEl.remove();
   }
 
   // ---------------- state reset ----------------
@@ -81,6 +89,7 @@ class Racer {
     this.hp = 100; this.turbo = 100; this.armorTimer = 0; this.ramTimer = 0;
     this.zones = { front: 100, rear: 100, left: 100, right: 100 };
     this.detached = {}; this.fireLightSlot = null; this.lastHitBy = null; this.lastHitTime = -99;
+    this.tookFrom = {}; this.wreckedBy = null; this.stopTalking();
     this.ptsFinish = 0; this.ptsKO = 0; this.ptsChips = 0; this.ptsSurvival = 0; this.kos = 0; this.stormAcc = 0; this.surviveTime = 0;
     this.trackIdx = slot.idx; this.trackS = slot.idx; this.trackTx = t.x; this.trackTz = t.z; this.groundY = p.y; this.lateral = slot.lat; this.lap = 1; this.maxIdxThisLap = 0;
     if (MODE === 'arena') { this.trackIdx = 0; this.trackS = 0; this.lateral = 0; this.groundY = this.pos.y - COM_H; const f = _t1.set(0, 0, 1).applyQuaternion(this.quat); this.trackTx = f.x; this.trackTz = f.z; }
@@ -90,7 +99,7 @@ class Racer {
     this.mass = this.cls.mass; this.invMass = 1 / this.mass;
     const m = this.model;
     m.paint.color.setHex(this.profile.primary); m.paint.roughness = 0.32; m.paint.clearcoat = 1; m.paint.emissive.setHex(0);
-    m.accent.color.setHex(this.profile.accent); m.liveryMat.color.setHex(0xffffff); m.liveryMat.roughness = 0.32;
+    m.accent.color.setHex(this.profile.accent); m.liveryMat.color.setHex(0xffffff); m.liveryMat.roughness = 0.32; if (m.topMat) { m.topMat.color.setHex(0xffffff); m.topMat.roughness = 0.32; }
     m.scorchMesh.visible = false; m.exhaustFlame.visible = false; m.armorAura.visible = false; m.ramGlow.visible = false;
     for (const k in m.parts) m.parts[k].visible = true;
     for (const k in m.wheels) { m.wheels[k].attached = true; m.wheels[k].pivot.visible = true; }
@@ -99,6 +108,7 @@ class Racer {
     if (this.brain) this.brain.reset();
     this.render(1, 0);
   }
+  stopTalking() { this.sayUntil = 0; if (this.tagEl) { this.tagEl.textContent = this.profile.name; this.tagEl.classList.remove('talk'); } }
   get totalPoints() { return this.ptsFinish + this.ptsKO + this.ptsChips + this.ptsDrift + this.ptsSurvival; }
   get yaw() { return Math.atan2(this._F.x, this._F.z); }
   get x() { return this.pos.x; } get y() { return this.pos.y; } get z() { return this.pos.z; }
@@ -163,7 +173,7 @@ class Racer {
     this.steer += clamp(target - this.steer, -rate, rate);
     // turbo
     this.turboActive = wantTurbo && this.turbo > 3 && throttle > 0 && this.alive;
-    if (this.turboActive) this.turbo = Math.max(0, this.turbo - 30 * dt); else this.turbo = Math.min(100, this.turbo + 6.5 * dt);
+    if (this.turboActive) this.turbo = Math.max(0, this.turbo - 30 * (this.cls.turboUse || 1) * dt); else this.turbo = Math.min(100, this.turbo + 6.5 * (this.cls.turboFill || 1) * dt);
     return steerIn;
   }
 
@@ -218,10 +228,10 @@ class Racer {
       if (this.throttle > 0) engineA = this.throttle * Math.min(aMax, Pm / Math.max(Math.abs(vF), 1));
       if (this.brake > 0 && vF < 0.8) engineA = -this.brake * (vF > -12 ? 8 : 0); // reverse
     }
-    const brakeForce = vF <= 0.8 ? 0 : this.drifting ? m * (this.driftHeld ? DRIFT.holdDecel : 0) + m * this.brake * DRIFT.brakeDecel : this.brake * TYRE.brake * m;
+    const brakeForce = vF <= 0.8 ? 0 : this.drifting ? m * (this.driftHeld ? DRIFT.holdDecel : 0) + m * this.brake * DRIFT.brakeDecel : this.brake * TYRE.brake * (cls.brake || 1) * m;
     // engine braking when coasting (driven wheels), helps lift-off rotation
     const engBrake = (this.alive && this.throttle === 0 && this.brake === 0 && Math.abs(vF) > 1) ? 1.3 * m * Math.min(1, Math.abs(vF) / 8) : 0;
-    const pro = !arcade;
+    const pro = !arcade, brakeK = cls.brake || 1;
 
     // pre-pass: suspension compression (for anti-roll)
     const s = cls.scale;
@@ -300,7 +310,7 @@ class Racer {
       if (over > 0) Fd *= Math.max(0.12, 1 - over * 0.6);
       let Fb = brakeForce * (wd.front ? 0.3 : 0.2) + engBrake * share * 0.5;
       if (locked) Fb = m * 40;
-      else if (!pro && brakeForce > 0) Fb = Math.min(Fb, surf.stop * m * (wd.front ? 0.3 : 0.2)) * clamp(1.9 + sx * 0.75, 0.08, 1); // ABS lets go when the wheel runs slower than the road
+      else if (!pro && brakeForce > 0) Fb = Math.min(Fb, surf.stop * brakeK * m * (wd.front ? 0.3 : 0.2)) * clamp(1.9 + sx * 0.75, 0.08, 1); // ABS lets go when the wheel runs slower than the road
       const M = m * TYRE.wheelMass, K = dt * f / (vRef * surf.peakX); // implicit step: the contact is much stiffer than the time step
       w.u += dt * (Fd - Fx) / (M + K);
       const stop = dt * Fb / (M + K); w.u = Math.abs(w.u) <= stop ? 0 : w.u - Math.sign(w.u) * stop;
@@ -674,7 +684,7 @@ class Racer {
       this.finished = true; STATE.finishCounter++; this.finishRank = STATE.finishCounter; this.finishTime = STATE.elapsed;
       const fp = FINISH_POINTS[Math.min(5, this.finishRank - 1)];
       this.ptsFinish += fp; this.ptsSurvival += PTS.survive;
-      addKillfeed(`${this.profile.name} фінішував ${this.finishRank}-м! (+${fp + PTS.survive})`, 'gold');
+      addKillfeed(`${this.profile.name}: фініш, ${this.finishRank}-е місце (+${fp + PTS.survive})`, 'gold');
       if (STATE.leaderFinishedTimer < 0) STATE.leaderFinishedTimer = 12.0;
       if (this.isPlayer) endRace(`Ви фінішували ${this.finishRank}-м і набрали ${this.totalPoints} очок!`);
     }
@@ -708,7 +718,7 @@ class Racer {
       dmg *= 0.25;
       if (this.isPlayer && rawAmount > 4) { triggerHitFlash(true); spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, 'Броня', '#38bdf8'); }
     } else if (this.isPlayer && dmg > 4 && !silent) triggerHitFlash(false);
-    if (attacker && attacker !== this) { this.lastHitBy = attacker; this.lastHitTime = STATE.elapsed; if (this.brain) this.brain.onHit(attacker, dmg); }
+    if (attacker && attacker !== this) { this.lastHitBy = attacker; this.lastHitTime = STATE.elapsed; if (this.brain) this.brain.onHit(attacker, dmg); this.tookFrom[attacker.id] = (this.tookFrom[attacker.id] || 0) + dmg; if (attacker.isPlayer && dmg > 7) rivalSays(this, 'hit'); }
     this.zones[zone] = Math.max(0, this.zones[zone] - dmg * 1.45);
     this.hp = Math.max(0, this.hp - dmg);
     // visible dents
@@ -742,7 +752,7 @@ class Racer {
     this.mass = this.cls.mass * 1.8; this.invMass = 1 / this.mass;
     const m = this.model;
     m.paint.color.setHex(0x141416); m.paint.roughness = 0.97; m.paint.metalness = 0.05; m.paint.clearcoat = 0; m.paint.emissive.setHex(0x2a0802);
-    m.accent.color.setHex(0x18181b); m.liveryMat.color.setHex(0x222222); m.liveryMat.roughness = 1;
+    m.accent.color.setHex(0x18181b); m.liveryMat.color.setHex(0x222222); m.liveryMat.roughness = 1; if (m.topMat) { m.topMat.color.setHex(0x222222); m.topMat.roughness = 1; }
     m.armorAura.visible = false; m.ramGlow.visible = false; m.exhaustFlame.visible = false;
     m.headMat.emissiveIntensity = 0; m.tailMat.emissiveIntensity = 0; m.podLampMat.emissiveIntensity = 0; m.spot.intensity = 0;
     m.scorchMesh.visible = true; m.scorchMesh.rotation.z = -this.yaw;
@@ -760,8 +770,10 @@ class Racer {
       attacker.ptsKO += PTS.ko; attacker.kos++;
       attacker.hp = Math.min(100, attacker.hp + 20); attacker.turbo = Math.min(100, attacker.turbo + 50);
       if (attacker.isPlayer) { showToast(`KO! +${PTS.ko} очок`, 'gold'); STATE.slowmo = 0.9; }
-      addKillfeed(`${attacker.profile.name} знищив ${this.profile.name} (+${PTS.ko})`, '');
-    } else addKillfeed(`${this.profile.name} вибув!`, '');
+      addKillfeed(`${attacker.profile.name} вибиває з гонки: ${this.profile.name} (+${PTS.ko})`, '');
+      this.wreckedBy = attacker;
+      if (attacker.isPlayer) rivalSays(this, 'out'); else if (this.isPlayer) rivalSays(attacker, 'ko');
+    } else addKillfeed(`${this.profile.name}: авто знищено`, '');
     if (this.isPlayer) { $('spectate-bar').style.display = 'flex'; showTouchControls(false); STATE.slowmo = 1.2; }
     const aliveList = allRacers.filter(r => r.alive);
     if (MODE === 'arena' && STATE.phase === 'racing') { // placement by order of elimination
@@ -770,7 +782,7 @@ class Racer {
     if (aliveList.length === 1) {
       const sv = aliveList[0]; sv.ptsSurvival += PTS.lastAlive;
       addKillfeed(`${sv.profile.name}: останній живий (+${PTS.lastAlive})`, 'gold');
-      endRace(`Останній виживший ${MODE === 'arena' ? 'на арені' : 'на трасі'}: ${sv.profile.name}! (+${PTS.lastAlive} очок)`);
+      endRace(`На ходу лишається одне авто: ${sv.profile.name} (+${PTS.lastAlive} очок)`);
     }
   }
 

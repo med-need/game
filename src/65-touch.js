@@ -92,7 +92,7 @@ const stage = $('menu-stage');
 stage.addEventListener('pointerdown', (e) => { swipeX = e.clientX; stage.setPointerCapture(e.pointerId); });
 stage.addEventListener('pointercancel', () => { swipeX = null; });
 stage.addEventListener('pointerup', (e) => {
-  if (swipeX === null) return;
+  if (swipeX === null || careerTab()) return;
   const dx = e.clientX - swipeX; swipeX = null;
   if (Math.abs(dx) > 36) selectCar((SETTINGS.carClass + (dx < 0 ? 1 : CAR_CLASSES.length - 1)) % CAR_CLASSES.length);
 });
