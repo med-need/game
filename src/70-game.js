@@ -559,9 +559,10 @@ function endRace(reason) {
   $('res-col-finish').textContent = MODE === 'arena' ? 'Місце' : 'Фініш'; $('res-col-lap').textContent = MODE === 'arena' ? 'Жив' : 'Коло';
   $('finish-title').textContent = won ? 'Перемога!' : `${sorted.indexOf(player) + 1}-е місце за очками`;
   $('finish-reason').textContent = reason;
-  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td class="pilot"><span style="color:${r.profile.hex}">●</span> ${esc(r.profile.name)}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsDrift}</td><td>${r.ptsSurvival}</td><td class="col-lap">${MODE === 'arena' ? fmtTime(r.surviveTime) : fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
+  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td class="pilot">${faceHtml(r.isPlayer ? null : r.profile.id)}${esc(r.profile.name)}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsDrift}</td><td>${r.ptsSurvival}</td><td class="col-lap">${MODE === 'arena' ? fmtTime(r.surviveTime) : fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
   $('btn-rematch').textContent = 'Реванш'; $('btn-finish-menu').textContent = 'Меню'; $('btn-finish-menu').hidden = false; $('career-result').hidden = true;
   $('finish-modal').classList.toggle('career-m', !!RUN);
+  finishArt(won ? 'win' : player.alive ? '' : 'wreck');
   if (RUN) showCareerResult(careerFinish(sorted));
   setTimeout(() => { if (STATE.phase === 'finished') $('finish-modal').style.display = 'flex'; }, 1400);
   try { const best = +localStorage.getItem('zr3d2-best') || 0; if (player.totalPoints > best) localStorage.setItem('zr3d2-best', String(player.totalPoints)); } catch (e) {}
@@ -799,6 +800,7 @@ async function boot() {
     bootProgress(0.1, 'Завантаження шрифтів…');
     await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]);
     try { await Promise.race([document.fonts.load('900 54px "Roboto Condensed"', 'Зимове 3D'), new Promise(r => setTimeout(r, 1200))]); } catch (e) {}
+    await Promise.race([artReady, new Promise(r => setTimeout(r, 2000))]);
     bootProgress(0.25, 'Будуємо трасу й арену…'); await tick();
     buildWorld();
     buildMinimapBase();
@@ -816,7 +818,7 @@ async function boot() {
     showMenu();
     window.__gameReady = true;
     requestAnimationFrame((t) => { lastTime = t; animate(t); });
-    setTimeout(() => { const b = $('boot'); if (b) b.classList.add('hide'); }, 250);
+    setTimeout(() => { const b = $('boot'); if (b) b.classList.add('hide'); }, Math.max(250, 1500 - performance.now())); // on fast machines let the splash be seen
   } catch (err) {
     console.error(err);
     showFatalError('Помилка ініціалізації: ' + (err && err.message ? err.message : String(err)));

@@ -47,6 +47,7 @@ function joinHtml() {
   return `<div class="c-body join">
     <h2>Ваша кар'єра</h2>
     <p class="mut">У лізі вже ${ROSTER.length} гонщиків. Кожен має свою автівку, характер і рейтинг, заробляє й прокачується, як і ви. Починаєте з останнього місця.</p>
+    <div class="crew">${ROSTER.map(r => faceHtml(r.id)).join('')}</div>
     <label class="fld">Ім'я або прізвисько<input id="j-name" maxlength="14" autocomplete="off" enterkeyhint="next" placeholder="Як вас бачитимуть суперники" value="${esc(DRAFT.name)}"></label>
     <div class="fld2"><label class="fld">Назва команди, напис на дверях<input id="j-team" maxlength="18" autocomplete="off" enterkeyhint="done" placeholder="Наприклад, Сніговий десант" value="${esc(DRAFT.team)}"></label>
     <label class="fld num">Номер<input id="j-num" inputmode="numeric" maxlength="2" value="${DRAFT.num}"></label></div>
@@ -57,7 +58,7 @@ function joinHtml() {
 }
 function careerHead() {
   const C = CAREER;
-  return `<div class="c-head"><button class="c-me ${CUI.tab === 'me' ? 'on' : ''}" data-act="tab" data-arg="me" aria-label="Профіль"><b>${esc(C.name)}</b><span>${esc(C.team)}</span></button>
+  return `<div class="c-head"><button class="c-me ${CUI.tab === 'me' ? 'on' : ''}" data-act="tab" data-arg="me" aria-label="Профіль">${faceHtml()}<b>${esc(C.name)}</b><span>${esc(C.team)}</span></button>
     <div class="c-nums">${coins(C.money)}<span class="c-st">${starSvg(true)}${totalStars()}</span><span>${playerPlace()}-е місце</span></div></div>
     <div class="seg c-tabs">${[['events', 'Етапи'], ['garage', 'Гараж'], ['rating', 'Рейтинг']].map(([id, n]) => `<button data-act="tab" data-arg="${id}" class="${CUI.tab === id ? 'on' : ''}">${n}</button>`).join('')}</div>`;
 }
@@ -78,7 +79,7 @@ function currentEvent() {
 }
 const rivalLine = (id) => {
   const r = rivalById[id], s = CAREER.rivals[id], a = attitude(s.feel);
-  return `<li><i style="background:${r.hex}"></i><b>${r.name}</b><span>${carName(r.cls)}, ${a ? `<em class="${s.feel < 0 ? 'bad' : 'good'}">${a}</em>` : styleName(r)}</span><u>${s.rating}</u></li>`;
+  return `<li>${faceHtml(id)}<b>${r.name}</b><span>${carName(r.cls)}, ${a ? `<em class="${s.feel < 0 ? 'bad' : 'good'}">${a}</em>` : styleName(r)}</span><u>${s.rating}</u></li>`;
 };
 function eventsHtml() {
   const cur = currentEvent(), stars = totalStars();
@@ -89,16 +90,18 @@ function eventsHtml() {
     return `<section class="lg">${head}${EVENTS.filter(e => e.lg === i).map(e => eventHtml(e, e === cur)).join('')}</section>`;
   }).join('');
 }
+// the place of the race, tinted when the race is at another time of day than the picture
+const artOf = (e, round) => { const s = e.rounds[round] || e.rounds[0], k = s.mode === 'arena' ? 'arena' : s.track; return `art-${k} tod-${s.tod}`; };
 function eventHtml(e, open) {
   const mask = CAREER.stars[e.id] || 0, lock = eventLock(e), cup = CAREER.cup && CAREER.cup.id === e.id ? CAREER.cup : null;
   const where = isCup(e) ? `Кубок, заїздів: ${e.rounds.length}` : `${placeText(e)}, ${TOD_NAMES[e.rounds[0].tod]}`;
-  const row = `<button class="ev ${open ? 'on' : ''}" data-act="event" data-arg="${e.id}" aria-expanded="${open}"><span><b>${e.name}</b><small>${where}</small></span>${starRow(mask)}</button>`;
+  const row = `<button class="ev ${open ? 'on' : ''}" data-act="event" data-arg="${e.id}" aria-expanded="${open}">${isCup(e) ? cupHtml(e.lg) : ''}<span class="ev-n"><b>${e.name}</b><small>${where}</small></span>${starRow(mask)}</button>`;
   if (!open) return row;
   const goals = starGoals(e).map((g, i) => `<li>${starSvg(mask >> i & 1)}${g}</li>`).join('');
   const rounds = isCup(e) ? `<ol class="rounds">${e.rounds.map((s, i) => `<li class="${cup && i < cup.round ? 'done' : ''}">${placeText(e, i)}, ${TOD_NAMES[s.tod]}</li>`).join('')}</ol>` : '';
   const table = cup ? `<p class="mut">Після ${cup.round}-го заїзду: ${Object.entries(cup.pts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, p]) => `${id === 'me' ? 'ви' : rivalById[id].name} ${p}`).join(', ')}</p>` : '';
   const other = CAREER.cup && isCup(e) && !cup ? `<p class="mut">Розпочатий «${eventById[CAREER.cup.id].name}» буде скасовано.</p>` : '';
-  return `<div class="ev-box">${row}<div class="ev-more">${rounds}${table}${lock ? `<p class="mut">${lock}.</p>` : ''}${other}
+  return `<div class="ev-box"><div class="ev-art ${artOf(e, cup ? cup.round : 0)}"></div>${row}<div class="ev-more">${rounds}${table}${lock ? `<p class="mut">${lock}.</p>` : ''}${other}
     <ul class="goals">${goals}</ul><p class="prize">Приз за перемогу ${coins(eventPrize(e))}${mask ? '<span class="mut">, за повтор половина</span>' : ''}</p>
     <ul class="grid5" aria-label="Суперники">${eventField(e).map(rivalLine).join('')}</ul></div></div>`;
 }
@@ -122,18 +125,18 @@ function garageHtml() {
 function ratingHtml() {
   const was = standings(true), rows = standings().map((x, i) => {
     const moved = was.findIndex(w => w.id === x.id) - i, arrow = moved > 0 ? `<em class="good">+${moved}</em>` : moved < 0 ? `<em class="bad">\u2212${-moved}</em>` : '<em></em>';
-    if (x.id === null) return `<div class="rk me"><u>${i + 1}</u>${arrow}<span><b>${esc(CAREER.name)}</b><small>${esc(CAREER.team)}</small></span><strong>${x.rating}</strong></div>`;
+    if (x.id === null) return `<div class="rk me"><u>${i + 1}</u>${arrow}${faceHtml()}<span><b>${esc(CAREER.name)}</b><small>${esc(CAREER.team)}</small></span><strong>${x.rating}</strong></div>`;
     const r = rivalById[x.id], open = CUI.rival === x.id;
-    return `<button class="rk ${open ? 'on' : ''}" data-act="rival" data-arg="${x.id}" aria-expanded="${open}"><u>${i + 1}</u>${arrow}<span><b>${r.name}</b><small>${carName(r.cls)}, ${styleName(r)}</small></span><strong>${x.rating}</strong></button>${open ? rivalCard(r) : ''}`;
+    return `<button class="rk ${open ? 'on' : ''}" data-act="rival" data-arg="${x.id}" aria-expanded="${open}"><u>${i + 1}</u>${arrow}${open ? '<i></i>' : faceHtml(r.id)}<span><b>${r.name}</b><small>${carName(r.cls)}, ${styleName(r)}</small></span><strong>${x.rating}</strong></button>${open ? rivalCard(r) : ''}`;
   }).join('');
   const news = CAREER.news.length ? `<div class="sec-t">Новини ліги</div><ul class="news">${CAREER.news.slice(0, 8).map(n => `<li>${esc(n.t)}</li>`).join('')}</ul>` : '';
   return `<div class="ranks">${rows}</div>${news}`;
 }
 function rivalCard(r) {
   const s = CAREER.rivals[r.id], a = attitude(s.feel), met = s.w + s.l;
-  return `<div class="rv"><p>${r.full}, команда «${r.team}». ${r.bio}</p>
+  return `<div class="rv">${faceHtml(r.id)}<div><p>${r.full}, команда «${r.team}». ${r.bio}</p>
     <ul class="mini">${UPGRADES.map(u => `<li>${u.name}<b>${s.up[u.k]}</b></li>`).join('')}</ul>
-    <p class="mut">${met ? `Ви попереду в ${s.l} з ${met} спільних заїздів.` : 'Ще не змагалися.'}${a ? ` Тепер ${a}.` : ''}</p></div>`;
+    <p class="mut">${met ? `Ви попереду в ${s.l} з ${met} спільних заїздів.` : 'Ще не змагалися.'}${a ? ` Тепер ${a}.` : ''}</p></div></div>`;
 }
 
 // ---------- profile ----------
@@ -144,6 +147,7 @@ function profileHtml() {
     <label class="fld num">Номер<input id="p-num" inputmode="numeric" maxlength="2" value="${C.num}"></label></div>
     <button class="ghost" data-act="save-me">Зберегти</button>
     <ul class="mini big"><li>Заїздів<b>${C.races}</b></li><li>Перемог<b>${C.wins}</b></li><li>Знищено<b>${C.kos}</b></li></ul>
+    <div class="shelf">${EVENTS.filter(isCup).map(e => { const won = (C.stars[e.id] || 0) & 2; return `<div class="${won ? '' : 'off'}">${cupHtml(e.lg)}<small>${e.name}</small></div>`; }).join('')}</div>
     <p class="mut">Прогрес зберігається лише в цьому браузері. Якщо очистити його дані, кар'єра зникне.</p>
     <button class="ghost danger" data-act="reset">${CUI.resetArmed ? 'Точно стерти все? Натисніть ще раз' : 'Почати спочатку'}</button>`;
 }
@@ -198,6 +202,9 @@ function startEvent(id) {
 }
 
 // ---------- results ----------
+function finishArt(kind, cupLeague) { // 'win', 'wreck' or nothing
+  const a = $('finish-art'); a.hidden = !kind; a.className = 'r-art art-' + kind; a.innerHTML = cupLeague === undefined ? '' : cupHtml(cupLeague);
+}
 function showCareerResult(out) {
   const { e } = out, n = out.rating[1] - out.rating[0], box = $('career-result');
   const sum = out.money.reduce((s, m) => s + m[1], 0);
@@ -210,9 +217,10 @@ function showCareerResult(out) {
     <div class="r-row"><span>Місце в лізі</span><b>${out.table16[1]}${out.table16[1] !== out.table16[0] ? ` <small>було ${out.table16[0]}</small>` : ''}</b></div>
     ${out.unlocked ? `<p class="r-new">Відкрито: ${out.unlocked}</p>` : ''}
     ${out.lines.slice(0, 2).map(t => `<p>${t}</p>`).join('')}
-    ${out.quote ? `<p class="mut">${out.quote[0]}: «${out.quote[1]}»</p>` : ''}`;
+    ${out.quote ? `<p class="r-say">${faceHtml(out.quote[2])}<span><b>${out.quote[0]}</b>«${out.quote[1]}»</span></p>` : ''}`;
   $('finish-title').textContent = out.cupPlace !== undefined ? (out.cupPlace === 0 ? 'Кубок ваш!' : `${e.name}: ${out.cupPlace + 1}-е місце`) : out.place === 0 ? 'Перемога!' : `${out.place + 1}-е місце`;
   $('finish-reason').textContent = out.cupPlace !== undefined ? `Останній заїзд: ${out.place + 1}-е місце.` : isCup(e) ? `${e.name}, заїзд ${out.round + 1} з ${e.rounds.length}` : e.name;
+  if (out.cupPlace === 0) finishArt('win', e.lg); else if (out.cupPlace) finishArt('');
   $('btn-rematch').textContent = out.cupLeft ? 'Наступний заїзд' : 'Далі';
   $('btn-finish-menu').textContent = out.cupLeft ? 'У гараж' : isCup(e) ? '' : 'Ще раз';
   $('btn-finish-menu').hidden = !out.cupLeft && isCup(e);

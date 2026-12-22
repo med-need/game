@@ -161,14 +161,18 @@ function buildArena() {
       o.position.set(x, arenaFloorH(x, z) + 0.45, z); o.rotation.set(0, -a, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, i % 2 ? cRed : cWhite);
     }
     im.castShadow = true; im.receiveShadow = true; scene.add(im);
-    const banner = canvasTex(2048, 128, (ctx, w, h) => {
+    const banner = canvasTex(4096, 128, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#0f1b33'); g.addColorStop(1, '#16274a');
       ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#ff6b2c'; ctx.fillRect(0, 0, w, 8); ctx.fillRect(0, h - 8, w, 8);
       ctx.font = '900 56px "Roboto Condensed", sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-      const items = ['ЗИМОВА АРЕНА', '★', 'КРИЖАНИЙ ТАРАН', '★'];
-      for (let k = 0; k < 4; k++) { ctx.fillStyle = k % 2 ? '#7dd3fc' : '#ffffff'; ctx.fillText(items[k], (k + 0.5) * w / 4 + (k % 2 ? 0 : 0), h / 2 + 2); }
+      const items = ['ЗИМОВА АРЕНА', 0, 7, 'КРИЖАНИЙ ТАРАН', 8, 4]; // numbers are sponsors
+      items.forEach((it, k) => {
+        const x = (k + 0.5) * w / 6, ad = SPONSORS[it]; ctx.fillStyle = ad ? '#7dd3fc' : '#ffffff';
+        if (!ad) { ctx.fillText(it, x, h / 2 + 2); return; }
+        const tw = ctx.measureText(ad[0]).width; ctx.fillText(ad[0], x + 52, h / 2 + 2); drawSponsor(ctx, it, x - tw / 2 - 52, 14, 100);
+      });
     });
-    banner.wrapS = THREE.RepeatWrapping; banner.repeat.set(-7, 1); // seen from inside: mirror back
+    banner.wrapS = THREE.RepeatWrapping; banner.repeat.set(-4, 1); // seen from inside: mirror back
     const bm = new THREE.MeshStandardMaterial({ map: banner, emissive: 0xffffff, emissiveMap: banner, emissiveIntensity: 0.12, roughness: 0.6, side: THREE.BackSide });
     const band = new THREE.Mesh(new THREE.CylinderGeometry(R + 1.05, R + 1.05, 1.6, 160, 1, true), bm);
     band.position.set(C.cx, C.rimH + 1.15 + 0.6, C.cz); scene.add(band);

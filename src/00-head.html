@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0e1a2b">
 <title>Зимове Ралі 3D</title>
+<link rel="icon" type="image/png" href="@img:icon.png@">
+<!-- the two files below exist only on the web server, the game works without them -->
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta property="og:title" content="Зимове Ралі 3D">
+<meta property="og:description" content="Зимові перегони з таранами, трамплінами й кар'єрою просто в браузері">
+<meta property="og:image" content="https://app.medyna.me/race/cover.jpg">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -39,12 +45,15 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 [hidden]{display:none!important}
 
 /* ---------- loading / error ---------- */
-#boot{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--ink);transition:opacity .4s}
+#boot{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;padding:0 24px calc(7vh + var(--sab));background:var(--ink) url(@img:splash-wide.webp@) 60% 50%/cover;transition:opacity .4s}
+@media (max-aspect-ratio:4/5){#boot{background-image:url(@img:splash-tall.webp@);background-position:50% 60%}}
 #boot.hide{opacity:0;pointer-events:none}
-.boot-title{font-weight:900;font-size:26px}
-.boot-bar{width:180px;height:3px;background:var(--raise)}
+.boot-title{position:absolute;top:calc(9vh + var(--sat));left:calc(6vw + var(--sal));font-weight:900;font-size:clamp(38px,8.5vmin,92px);line-height:.92;color:var(--ink)}
+.boot-title b{display:block;color:var(--hot);font-size:1.5em}
+@media (max-aspect-ratio:4/5){.boot-title{left:0;right:0;text-align:center;font-size:15vw}}
+.boot-bar{width:min(320px,70vw);height:6px;background:var(--ink);box-shadow:0 0 0 2px var(--ink)}
 .boot-bar i{display:block;height:100%;width:0;background:var(--hot);transition:width .25s}
-#boot-msg{font-size:13px;color:var(--mut)}
+#boot-msg{font-size:13px;font-weight:600;padding:3px 8px;border-radius:4px;color:#fff;background:var(--plate)}
 #error-banner{position:fixed;inset:0;z-index:1001;display:none;align-items:center;justify-content:center;background:var(--ink);padding:24px;text-align:center}
 .error-box{max-width:420px;border-top:3px solid var(--bad);padding:16px;line-height:1.5}
 
@@ -54,7 +63,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .rival-tag{position:absolute;top:0;left:0;width:80px;will-change:transform;display:none;justify-content:center;font-size:9px;font-weight:700;line-height:1;white-space:nowrap;color:#fff;text-shadow:0 0 2px var(--ink),0 0 2px var(--ink),0 0 3px var(--ink)}
 .compact .rival-tag{font-size:7px}
 .rival-tag.talk{z-index:1;font-size:12px}
-.rival-tag.talk span{padding:4px 7px;border-radius:5px;background:var(--plate);text-shadow:none}
+.rival-tag.talk span{display:flex;align-items:center;gap:6px;padding:3px 7px 3px 3px;border-radius:5px;background:var(--plate);text-shadow:none}
 .compact .rival-tag.talk{font-size:11px}
 .dmg-popup{position:absolute;top:0;left:0;will-change:transform,opacity;font-weight:800;font-size:15px;white-space:nowrap;text-shadow:0 1px 2px rgba(14,26,43,.9),0 0 6px rgba(14,26,43,.55)}
 #hit-flash{position:fixed;inset:0;z-index:7;pointer-events:none;opacity:0;transition:opacity .16s;box-shadow:inset 0 0 90px 20px rgba(239,68,68,.55)}
@@ -195,7 +204,7 @@ input.miss{border-color:var(--hot)}
 .c-note{margin-top:5px;font-size:13px}
 .join .swatches{justify-content:flex-start;gap:14px;padding:4px}
 .c-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.c-me{display:grid;text-align:left;min-width:0;padding:3px 0;line-height:1.15}
+.c-me{display:grid;grid-template-columns:auto 1fr;column-gap:8px;text-align:left;min-width:0;padding:3px 0;line-height:1.15}
 .c-me b{font-size:18px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .c-me span{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .c-me.on b{text-decoration:underline;text-underline-offset:3px}
@@ -211,7 +220,7 @@ input.miss{border-color:var(--hot)}
 .lg-h span{font-size:12px;color:var(--mut)}
 .lg.off .lg-h b{color:var(--mut)}
 .ev{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:42px;padding:4px 9px;border-radius:5px;background:var(--raise);text-align:left}
-.ev span:first-child{display:grid;min-width:0}
+.ev-n{display:grid;min-width:0;flex:1}
 .ev b,.rk b{font-weight:700;line-height:1.2}
 .ev small,.rk small,.ups small{font-size:12px;color:var(--mut);line-height:1.25}
 .ev-box{border-radius:5px;background:var(--raise);box-shadow:inset 0 0 0 1px var(--line)}
@@ -224,8 +233,8 @@ input.miss{border-color:var(--hot)}
 .rounds li::before{content:counter(r) '. ';color:var(--mut)}
 .rounds .done{color:var(--mut);text-decoration:line-through}
 .grid5{display:grid;gap:1px;border-top:1px solid var(--line);padding-top:6px}
-.grid5 li{display:grid;grid-template-columns:9px auto 1fr auto;align-items:baseline;gap:7px;font-size:13px;line-height:1.5}
-.grid5 i{width:8px;height:8px;border-radius:50%}
+.grid5 li{display:grid;grid-template-columns:28px auto 1fr auto;align-items:center;gap:7px;font-size:13px;line-height:1.5}
+.grid5 .face{width:28px;height:28px}
 .grid5 span{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .c-body em,#career-result em{font-style:normal}
 .c-body u{text-decoration:none;font-variant-numeric:tabular-nums}
@@ -244,12 +253,12 @@ button:disabled{opacity:.42;cursor:default}
 .livs button{min-height:38px;display:grid;align-content:center;justify-items:center;line-height:1.1}
 .livs small{font-size:11px;font-weight:600}
 .ranks{display:grid;gap:1px}
-.rk{display:grid;grid-template-columns:20px 26px 1fr auto;align-items:center;gap:5px;width:100%;min-height:38px;padding:3px 9px 3px 6px;border-radius:4px;text-align:left}
+.rk{display:grid;grid-template-columns:20px 26px 34px 1fr auto;align-items:center;gap:5px;width:100%;min-height:38px;padding:3px 9px 3px 6px;border-radius:4px;text-align:left}
 .rk u{color:var(--mut);text-align:right}.rk em{font-size:12px;font-weight:700;text-align:center}
 .rk span{display:grid;min-width:0}.rk strong{font-variant-numeric:tabular-nums}
 .rk.on{background:var(--raise)}
 .rk.me{background:#fff;color:var(--ink)}.rk.me small,.rk.me u{color:#41536b}.rk.me .good{color:#15803d}.rk.me .bad{color:#b91c1c}
-.rv{display:grid;gap:7px;padding:4px 9px 10px 57px;background:var(--raise);line-height:1.4}
+.rv{display:grid;grid-template-columns:84px 1fr;gap:12px;padding:4px 9px 12px 12px;background:var(--raise);line-height:1.4}
 .mini{display:flex;flex-wrap:wrap;gap:3px 12px;font-size:13px;color:var(--mut)}
 .mini b{margin-left:4px;color:var(--txt)}.mini.big{font-size:15px;gap:4px 18px}
 .news{display:grid;gap:4px;font-size:13px;color:var(--mut);line-height:1.35}
@@ -266,6 +275,30 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 .compact .tab-career .menu-col{width:100%}
 .pt .tab-career .career{flex:0 0 64%}
 .ls .tab-career .career{flex:0 0 clamp(300px,54%,460px);gap:7px;padding:calc(8px + var(--sat)) calc(12px + var(--sar)) calc(8px + var(--sab)) 12px}
+/* pictures: sheets of portraits (4x4) and cups (2x2), wide art */
+.face{display:block;flex:none;width:34px;height:34px;border-radius:5px;background-size:400%}
+.cup{display:block;flex:none;width:30px;height:30px;background-size:200%}
+.c-me .face{grid-row:span 2;width:36px;height:36px}
+.rk .face{margin:1px 0}
+.rv .face{width:84px;height:84px;border-radius:7px}.rv>div{display:grid;gap:7px}
+.rival-tag .face{width:26px;height:26px;border-radius:4px}
+.crew{display:grid;grid-template-columns:repeat(15,1fr);gap:3px}.crew .face{width:100%;height:auto;aspect-ratio:1;border-radius:3px}
+@media (max-width:480px){.crew{grid-template-columns:repeat(8,1fr)}}
+.pilot .face{display:inline-block;width:22px;height:22px;border-radius:4px;margin-right:6px;vertical-align:-6px}
+.ev-art{height:96px;border-radius:5px 5px 0 0;background-size:cover;background-position:50% 55%}
+.ls .ev-art{height:72px}
+.ev-art.tod-night:not(.art-arena){background-color:#3d5a9a;background-blend-mode:multiply}
+.art-ring.tod-sunset{background-color:#ffb98a;background-blend-mode:multiply}
+.shelf{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+.shelf .cup{width:100%;height:auto;aspect-ratio:1;max-width:84px;margin:0 auto 4px}
+.shelf small{display:block;font-size:12px;line-height:1.2}
+.shelf .off .cup{filter:brightness(0) invert(1);opacity:.14}.shelf .off small{color:var(--mut)}
+.r-art{position:relative;height:clamp(110px,24vh,190px);flex:none;margin:-14px -14px 0;border-radius:9px 9px 0 0;background-size:cover;background-position:50% 22%}
+.art-wreck{background-position:50% 65%}
+.r-art[hidden]{display:none}
+.r-art .cup{position:absolute;right:14px;bottom:-22px;width:104px;height:104px;filter:drop-shadow(0 3px 6px rgba(14,26,43,.5))}
+
+.r-say{display:flex;align-items:center;gap:9px;margin-top:4px}.r-say .face{width:44px;height:44px}.r-say span{color:var(--mut)}.r-say b{display:block;color:var(--txt)}
 /* results of a career race */
 #career-result{margin-top:10px;display:grid;gap:4px}
 #career-result .mut{margin-top:2px}
@@ -378,6 +411,10 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 .pt .col-lap{display:none}
 .ls .modal-card,.ls #finish-modal .modal-card{width:min(700px,100%);display:grid;grid-template-columns:minmax(170px,.55fr) 1fr;grid-template-rows:1fr auto;gap:10px 16px}
 .ls .m-head{grid-area:1/1}.ls .modal-card .btns{grid-area:2/1}
+.ls #finish-modal .modal-card{grid-template-rows:auto auto auto}
+.ls #finish-modal .m-head{grid-area:1/1/3/2}.ls #finish-modal .btns{grid-area:3/1;position:sticky;bottom:-14px;padding:6px 0 14px;margin-bottom:-14px;background:var(--ink)}.ls #finish-modal .results{grid-area:2/2/4/3}
+.ls .r-art{grid-area:1/2;height:104px;margin:0;border-radius:5px}.ls .r-art .cup{width:88px;height:88px;bottom:8px}
+.ls .r-say .face{width:32px;height:32px}
 .ls .modal-card>.opts,.ls .modal-card>.results{grid-area:1/2/3/3;align-self:center}
 @media (max-width:349px){.results{font-size:13px}.results th{font-size:11px}.results th,.results td{padding-left:2px;padding-right:2px}}
 @media (max-width:600px){.ls .col-lap{display:none}}
@@ -388,7 +425,7 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 <div id="game-container"><canvas id="three-canvas"></canvas></div>
 
 <div id="boot">
-  <div class="boot-title">Зимове Ралі</div>
+  <div class="boot-title">Зимове <b>Ралі</b></div>
   <div class="boot-bar"><i id="boot-fill"></i></div>
   <div id="boot-msg">Завантаження двигуна…</div>
 </div>
@@ -560,6 +597,7 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 <!-- ================= FINISH ================= -->
 <div class="modal" id="finish-modal">
   <div class="modal-card">
+    <div id="finish-art" hidden></div>
     <div class="m-head"><h2 id="finish-title">Підсумки</h2>
     <p class="sub" id="finish-reason"></p><div id="career-result" hidden></div></div>
     <table class="results">
