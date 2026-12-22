@@ -67,6 +67,17 @@ function emitSnowSpray(x, y, z, vx, vz, count, strength) {
     vx * 0.25 + (Math.random() - 0.5) * 3 * s, (1.2 + Math.random() * 2.2) * s, vz * 0.25 + (Math.random() - 0.5) * 3 * s,
     0.96, 0.98, 1.0, 0.5 + Math.random() * 0.5, 5.5, 0.35 + Math.random() * 0.35, 1.8, 0.55, 1.6);
 }
+// what the tyres throw up depends on the ground
+function emitSurfaceSpray(surf, x, y, z, vx, vz, strength, slide) {
+  const s = strength, j = () => (Math.random() - 0.5) * 3 * s, px = x + (Math.random() - 0.5) * 0.6, pz = z + (Math.random() - 0.5) * 0.6;
+  if (surf === MUD) { const t = 0.7 + Math.random() * 0.6; fxAlpha.spawn(px, y + 0.15, pz, vx * 0.35 + j(), (2.2 + Math.random() * 3) * s, vz * 0.35 + j(), 0.105 * t, 0.062 * t, 0.032 * t, 0.5 + Math.random() * 0.4, 13, 0.16 + Math.random() * 0.26, 0.25, 0.95, 0.6); }
+  else if (surf === WATER) { for (let k = 0; k < 2; k++) fxAlpha.spawn(px, y + 0.1, pz, vx * 0.3 + j() * 1.6, (2.4 + Math.random() * 3) * s, vz * 0.3 + j() * 1.6, 0.62, 0.72, 0.8, 0.4 + Math.random() * 0.35, 12, 0.22 + Math.random() * 0.3, 1.0, 0.5, 0.8); }
+  else if (surf === GRAVEL) {
+    fxAlpha.spawn(px, y + 0.2, pz, vx * 0.2 + j() * 0.6, 0.8 + Math.random() * 1.2, vz * 0.2 + j() * 0.6, 0.42, 0.37, 0.31, 0.7 + Math.random() * 0.6, 0.4, 0.5 + Math.random() * 0.4, 2.4, 0.3, 1.4);
+    if (Math.random() < 0.5) fxAlpha.spawn(px, y + 0.1, pz, vx * 0.4 + j(), 2 + Math.random() * 3, vz * 0.4 + j(), 0.2, 0.18, 0.16, 0.5, 16, 0.1 + Math.random() * 0.08, 0, 1, 0.2);
+  } else if (surf === ASPHALT) { if (slide > 0.55) fxAlpha.spawn(px, y + 0.2, pz, vx * 0.12 + j() * 0.3, 0.6 + Math.random() * 0.8, vz * 0.12 + j() * 0.3, 0.72, 0.74, 0.77, 0.8 + Math.random() * 0.6, -0.4, 0.6 + Math.random() * 0.4, 2.6, 0.26 * slide, 1.2); }
+  else emitSnowSpray(x, y, z, vx, vz, 1, s);
+}
 function emitSparks(x, y, z, count, speed) {
   const sp0 = speed || 10;
   for (let k = 0; k < count; k++) { const a = Math.random() * 6.283, sp = 3 + Math.random() * sp0;
@@ -118,7 +129,7 @@ function updateShockwaves(dt) {
 // =====================================================================
 const SKID_MAX = 9000;
 const skidPos = new Float32Array(SKID_MAX * 4 * 3);
-const skidAlpha = new Float32Array(SKID_MAX * 4);
+const skidAlpha = new Float32Array(SKID_MAX * 4), skidCol = new Float32Array(SKID_MAX * 4 * 3);
 const skidGeo = new THREE.BufferGeometry();
 {
   const idx = new Uint32Array(SKID_MAX * 6);
@@ -126,13 +137,13 @@ const skidGeo = new THREE.BufferGeometry();
   for (let i = 0; i < SKID_MAX * 4; i++) skidPos[i * 3 + 1] = -500;
   skidGeo.setAttribute('position', new THREE.BufferAttribute(skidPos, 3).setUsage(THREE.DynamicDrawUsage));
   skidGeo.setAttribute('alpha', new THREE.BufferAttribute(skidAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+  skidGeo.setAttribute('tint', new THREE.BufferAttribute(skidCol, 3).setUsage(THREE.DynamicDrawUsage));
   skidGeo.setIndex(new THREE.BufferAttribute(idx, 1));
   skidGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
 }
 const skidMat = new THREE.ShaderMaterial({
-  uniforms: { color: { value: new THREE.Color(0x4d6079) } },
-  vertexShader: `attribute float alpha; varying float vA; void main(){ vA=alpha; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader: `uniform vec3 color; varying float vA; void main(){ gl_FragColor=vec4(color, vA);
+  vertexShader: `attribute float alpha; attribute vec3 tint; varying float vA; varying vec3 vC; void main(){ vA=alpha; vC=tint; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `varying float vA; varying vec3 vC; void main(){ gl_FragColor=vec4(vC, vA);
 #include <colorspace_fragment>
  }`,
   side: THREE.DoubleSide, // the ribbon quads wind downwards, so single-sided they were culled and never seen
@@ -140,7 +151,7 @@ const skidMat = new THREE.ShaderMaterial({
 });
 const skidMesh = new THREE.Mesh(skidGeo, skidMat); skidMesh.frustumCulled = false; skidMesh.renderOrder = 1; scene.add(skidMesh);
 let skidCursor = 0, skidDirtyFrom = -1, skidDirtyTo = -1;
-function addSkidSegment(x0, y0, z0, x1, y1, z1, width, a) {
+function addSkidSegment(x0, y0, z0, x1, y1, z1, width, a, c) {
   const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz); if (l < 0.05 || l > 4) return;
   const nx = -dz / l * width * 0.5, nz = dx / l * width * 0.5;
   const i = skidCursor, p = i * 12;
@@ -149,13 +160,15 @@ function addSkidSegment(x0, y0, z0, x1, y1, z1, width, a) {
   skidPos[p + 6] = x1 - nx; skidPos[p + 7] = y1; skidPos[p + 8] = z1 - nz;
   skidPos[p + 9] = x1 + nx; skidPos[p + 10] = y1; skidPos[p + 11] = z1 + nz;
   skidAlpha.fill(a, i * 4, i * 4 + 4);
+  for (let k = 0; k < 4; k++) { skidCol[p + k * 3] = c[0]; skidCol[p + k * 3 + 1] = c[1]; skidCol[p + k * 3 + 2] = c[2]; }
   if (skidDirtyFrom < 0) skidDirtyFrom = i; skidDirtyTo = i;
   skidCursor = (skidCursor + 1) % SKID_MAX;
   if (skidCursor === 0) { flushSkids(); }
 }
 function flushSkids() {
   if (skidDirtyFrom < 0) return;
-  const pa = skidGeo.attributes.position, aa = skidGeo.attributes.alpha;
+  const pa = skidGeo.attributes.position, aa = skidGeo.attributes.alpha, ca = skidGeo.attributes.tint;
+  ca.clearUpdateRanges(); ca.addUpdateRange(skidDirtyFrom * 12, (skidDirtyTo - skidDirtyFrom + 1) * 12); ca.needsUpdate = true;
   pa.clearUpdateRanges(); aa.clearUpdateRanges();
   pa.addUpdateRange(skidDirtyFrom * 12, (skidDirtyTo - skidDirtyFrom + 1) * 12);
   aa.addUpdateRange(skidDirtyFrom * 4, (skidDirtyTo - skidDirtyFrom + 1) * 4);

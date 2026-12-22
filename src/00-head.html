@@ -107,6 +107,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #minimap-canvas{width:100%;height:100%;display:block}
 .speed{position:absolute;right:calc(12px + var(--sar));bottom:calc(10px + var(--sab));padding:4px 11px;display:flex;align-items:baseline;gap:5px;font-size:12px;color:var(--mut)}
 #speed-value{font-size:30px;font-weight:900;color:var(--txt);line-height:1;min-width:1.55em;text-align:right}
+#surface{align-self:center;padding-left:7px;border-left:4px solid var(--c,#fff);color:var(--txt);font-weight:700;line-height:1.1;min-width:5.2em}
 #gear{font-size:15px;font-weight:800;color:var(--txt);min-width:.8em;text-align:center}
 
 /* ---------- touch ---------- */
@@ -148,6 +149,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .modes button,.cars button,.seg button{flex:1;min-height:28px;padding:0 5px;border-radius:4px;font-size:14px;font-weight:600;color:var(--mut);white-space:nowrap}
 .modes .on,.cars .on,.seg .on{background:#fff;color:var(--ink);font-weight:700}
 .modes button[disabled]{opacity:.5;cursor:default}
+#track-row{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--mut)}
+#track-row .seg{flex:1}
 #car-info{margin-top:8px}
 #car-info p{color:var(--mut);margin-bottom:6px}
 .car-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
@@ -232,6 +235,9 @@ details summary{cursor:pointer;color:var(--mut)}
 .compact .modes{background:var(--plate);align-self:stretch}
 .compact .modes button,.compact .cars button{min-height:34px}
 .compact .s-modes{width:100%;max-width:340px}
+.compact #track-row span{display:none}
+.compact #track-row .seg{background:var(--plate)}
+.compact #surface{min-width:0;padding-left:5px}
 .compact #menu-stage{display:block;flex:1;min-height:0;touch-action:none}
 .compact .swatches{justify-content:space-between;padding:3px 6px}
 .compact .sw::before{inset:-9px -12px}
@@ -332,7 +338,7 @@ details summary{cursor:pointer;color:var(--mut)}
     <button class="hbtn" id="btn-spec-results">Підсумки</button>
   </div>
   <div class="bl"><canvas id="minimap-canvas" width="300" height="300"></canvas></div>
-  <div class="plate speed"><span id="speed-value">0</span>км/год<span id="gear">N</span></div>
+  <div class="plate speed"><span id="speed-value">0</span>км/год<span id="gear">N</span><span id="surface"></span></div>
 </div>
 
 <div id="touch-controls">
@@ -369,6 +375,7 @@ details summary{cursor:pointer;color:var(--mut)}
         <button class="mode" data-mode="arena">Арена</button>
         <button class="mode" disabled>Вибування, скоро</button>
       </div>
+      <div id="track-row"><span>Траса</span><div class="seg" id="track-seg" data-opt="track"></div></div>
     </div>
     <div id="menu-stage"></div>
    </div>
@@ -397,7 +404,11 @@ details summary{cursor:pointer;color:var(--mut)}
         <div><b>Дрифт:</b> до +150 за занос. Що довше й крутіше, то більше. Удар спалює незараховане.</div>
         <div><b>Фішки:</b> +35 на трасі, +80 у повітрі. Таран у бік або ззаду: від +25 до +60.</div>
         <div><b>Виживання:</b> +150 за фініш живим, останній живий +400.</div>
-        <div><b>Лід:</b> на синіх плямах зчеплення падає вдвічі.</div>
+        <div><b>Асфальт:</b> найкраще тримає і гальмує, але зрив різкий.</div>
+        <div><b>Болото:</b> в'язне й гальмує, а брудні шини ще трохи ковзають на твердому. Рятує турбо або смуга гравію збоку.</div>
+        <div><b>Гравій:</b> м'який занос, довше гальмування.</div>
+        <div><b>Лід:</b> зчеплення менше вдвічі. Гальмуйте раніше.</div>
+        <div><b>Калюжі:</b> що швидше в'їдеш, то більше авто пливе.</div>
       </div>
     </details>
     </div></div>

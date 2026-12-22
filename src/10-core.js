@@ -70,7 +70,7 @@ const DIFFICULTY = {
 
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
-  carClass: 1, color: 0, difficulty: 'normal', laps: 3, tod: 'day', assist: 'arcade',
+  carClass: 1, color: 0, track: 'thaw', difficulty: 'normal', laps: 3, tod: 'day', assist: 'arcade',
   quality: 'auto', camera: 0, sound: true, mode: 'race', steering: 'buttons', autoGas: null
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // 'race' | 'arena'
@@ -147,6 +147,8 @@ class RallyAudio {
       this.skid = this.loopNoise('bandpass', 1400, 0.9); this.skidGain = this.skid.g;
       // wind
       this.wind = this.loopNoise('lowpass', 500, 0.5); this.windGain = this.wind.g;
+      // tyres rolling over loose or wet ground
+      this.roll = this.loopNoise('bandpass', 500, 0.7);
       this.ready = true;
     } catch (e) { this.ready = false; }
   }
@@ -163,10 +165,10 @@ class RallyAudio {
     const now = this.ctx.currentTime;
     if (!active || !SETTINGS.sound || !car) {
       this.engBus.gain.setTargetAtTime(0, now, 0.1); this.turboGain.gain.setTargetAtTime(0, now, 0.1);
-      this.skidGain.gain.setTargetAtTime(0, now, 0.1); this.windGain.gain.setTargetAtTime(0, now, 0.1); return;
+      this.skidGain.gain.setTargetAtTime(0, now, 0.1); this.windGain.gain.setTargetAtTime(0, now, 0.1); this.roll.g.gain.setTargetAtTime(0, now, 0.1); return;
     }
     // fake 5-speed gearbox
-    const v = Math.abs(car.forwardSpeed), top = car.cls.top * 1.12;
+    const v = Math.abs(car.driveSpeed), top = car.cls.top * 1.12;
     const bands = [0, 0.2, 0.38, 0.56, 0.75, 1.0];
     let g = 1; while (g < 5 && v > bands[g] * top) g++;
     const lo = bands[g - 1] * top, hi = bands[g] * top;
@@ -183,8 +185,12 @@ class RallyAudio {
     this.turboGain.gain.setTargetAtTime(car.turboActive ? 0.035 : 0, now, 0.08);
     if (this.prevTurbo && !car.turboActive) this.noiseBurst(0.18, 'highpass', 2500, 0.12);
     this.prevTurbo = car.turboActive;
-    this.skidGain.gain.setTargetAtTime(clamp(car.slipAudio * 0.35, 0, 0.3), now, 0.05);
-    this.skid.flt.frequency.setTargetAtTime(900 + car.speed * 18, now, 0.1);
+    const sf = SURF[car.surface], loose = Math.min(1, sf.bump * 14 + sf.plough * 5);
+    this.skidGain.gain.setTargetAtTime(clamp(car.slipAudio * 0.35 * sf.slide, 0, 0.32), now, 0.05);
+    this.skid.flt.frequency.setTargetAtTime(sf.hiss * 0.65 + car.speed * 18, now, 0.1);
+    this.skid.flt.Q.setTargetAtTime(car.surface === ASPHALT ? 6 : 0.9, now, 0.05); // rubber squeals on asphalt, hisses elsewhere
+    this.roll.g.gain.setTargetAtTime(car.onGround ? loose * clamp(car.speed / 22, 0, 1) * 0.22 : 0, now, 0.06);
+    this.roll.flt.frequency.setTargetAtTime(sf.hiss * (0.7 + car.speed / 60), now, 0.08);
     this.windGain.gain.setTargetAtTime(clamp(car.speed / 45, 0, 1) * 0.12, now, 0.2);
   }
   noiseBurst(dur, type, freq, vol, delay) {

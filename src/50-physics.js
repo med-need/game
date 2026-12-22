@@ -1,12 +1,6 @@
 // =====================================================================
 //  VEHICLE DYNAMICS — rigid body + raycast suspension + snow tyre model
 // =====================================================================
-const SURF = [
-  { name: 'road', mu: 0.80, roll: 0.25, spray: 0.4 },   // packed snow, studded tyres
-  { name: 'ice', mu: 0.36, roll: 0.10, spray: 0.0 },
-  { name: 'bank', mu: 0.62, roll: 3.2, spray: 1.6 },    // deep snow: low grip + sinkage drag
-  { name: 'ramp', mu: 0.92, roll: 0.25, spray: 0.0 }
-];
 const SUSP_REST = 0.30, SUSP_STATIC = 0.10, MOUNT_Y = (WHEEL_R - COM_H) + SUSP_REST - SUSP_STATIC;
 
 // temp vectors
@@ -29,11 +23,13 @@ function groundNormal(x, z, hint, h0, out) {
   if (out.y < 0.55) out.set(0, 1, 0); // vertical wall faces (ramp sides) are handled as walls
   return out;
 }
-const _gn = new THREE.Vector3();
+const _gn = new THREE.Vector3(), MUD_PAINT = new THREE.Color(0x5a3d22);
 function maxSteerLock(car) { const v = Math.max(0, car.forwardSpeed); const arcade = !car.isPlayer || SETTINGS.assist === 'arcade'; return 0.6 / (1 + v * (arcade ? 0.085 : 0.07)) * car.cls.steer; }
 // Drift (player): handbrake + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
 const DRIFT = { minSpeed: 9, keepSpeed: 6.5, angle: 0.62, coastAngle: 0.42, rearGrip: 0.5, holdDecel: 2.2, brakeDecel: 6.5 };
-function pacejka(a) { return Math.sin(1.45 * Math.atan(9.0 * a)); }
+// relax: metres a tyre rolls before the side force builds up; wheelMass: spinning mass of one wheel as a share of the car;
+// tcs: slip (1 = best grip) that traction control allows normally, in a drift and in "pro"
+const TYRE = { relax: 0.55, wheelMass: 0.03, tcs: 1.2, tcsDrift: 2.6, tcsPro: 5, brake: 17 };
 
 class Racer {
   constructor(id, isPlayer, profile, cls) {
@@ -48,7 +44,7 @@ class Racer {
     this.k = m * GRAVITY / (4 * SUSP_STATIC); this.c = 2 * Math.sqrt(this.k * m / 4) * 0.38;
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.ang = new THREE.Vector3();
     this.prevPos = new THREE.Vector3(); this.prevQuat = new THREE.Quaternion();
-    this.wheelState = WHEEL_DEFS.map(wd => ({ def: wd, comp: 0, prevComp: 0, len: SUSP_REST, contact: false, surf: 0, spin: 0, spinRate: 0, steer: 0, slip: 0, load: 0, lastMark: null, cx: 0, cy: 0, cz: 0, lockSlide: 0 }));
+    this.wheelState = WHEEL_DEFS.map(wd => ({ def: wd, comp: 0, prevComp: 0, len: SUSP_REST, contact: false, surf: 0, spin: 0, spinRate: 0, steer: 0, slip: 0, load: 0, lastMark: null, cx: 0, cy: 0, cz: 0, u: 0, vPrev: null, sy: 0, dirt: 0 }));
     this.tagEl = null;
     if (!isPlayer) {
       const el = document.createElement('div'); el.className = 'rival-tag';
@@ -75,7 +71,8 @@ class Racer {
     this.vel.set(0, 0, 0); this.ang.set(0, 0, 0);
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
     this.updateBasis();
-    for (const w of this.wheelState) { w.comp = SUSP_STATIC; w.prevComp = SUSP_STATIC; w.len = SUSP_REST - SUSP_STATIC; w.contact = true; w.spin = 0; w.steer = 0; w.lastMark = null; }
+    for (const w of this.wheelState) { w.comp = SUSP_STATIC; w.prevComp = SUSP_STATIC; w.len = SUSP_REST - SUSP_STATIC; w.contact = true; w.spin = 0; w.steer = 0; w.lastMark = null; w.u = 0; w.vPrev = null; w.sy = 0; w.dirt = 0; w.surf = 0; }
+    this.surface = SNOW; this.mu = SURF[SNOW].mu; this.driveSpeed = 0; this.mud = 0; this.paintMud = 0;
     this.drifting = false; this.driftDir = 0; this.driftK = 0; this.pathRate = 0; this.ptsDrift = 0; this.resetDriftScore();
     this.steer = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.turboActive = false;
     this.speed = 0; this.forwardSpeed = 0; this.lateralSpeed = 0; this.slipAudio = 0; this.gear = 'N';
@@ -221,15 +218,14 @@ class Racer {
       if (this.throttle > 0) engineA = this.throttle * Math.min(aMax, Pm / Math.max(Math.abs(vF), 1));
       if (this.brake > 0 && vF < 0.8) engineA = -this.brake * (vF > -12 ? 8 : 0); // reverse
     }
-    const driveForce = engineA * m;
-    const brakeForce = vF <= 0.8 ? 0 : this.drifting ? m * (this.driftHeld ? DRIFT.holdDecel : 0) + m * this.brake * DRIFT.brakeDecel : this.brake * 10.5 * m;
+    const brakeForce = vF <= 0.8 ? 0 : this.drifting ? m * (this.driftHeld ? DRIFT.holdDecel : 0) + m * this.brake * DRIFT.brakeDecel : this.brake * TYRE.brake * m;
     // engine braking when coasting (driven wheels), helps lift-off rotation
     const engBrake = (this.alive && this.throttle === 0 && this.brake === 0 && Math.abs(vF) > 1) ? 1.3 * m * Math.min(1, Math.abs(vF) / 8) : 0;
     const pro = !arcade;
 
     // pre-pass: suspension compression (for anti-roll)
     const s = cls.scale;
-    let contacts = 0, onIce = 0, onBank = 0;
+    let contacts = 0;
     for (let i = 0; i < 4; i++) {
       const w = this.wheelState[i], wd = w.def;
       const wh = this.model.wheels[wd.key];
@@ -238,12 +234,13 @@ class Racer {
       const g = groundAt(_p.x, _p.z, this.trackIdx, _gW);
       w.surf = g.surf;
       const uy = Math.max(0.25, U.y);
+      if (this.speed > 1) g.h += surfaceBump(g.surf, _p.x, _p.z); // ruts and stones shake the suspension
       const d = (_p.y - g.h) / uy;
       w.prevComp = w.comp;
       if (g.h > _p.y + 0.12 || d - WHEEL_R > SUSP_REST) { w.contact = false; w.comp = 0; w.len = SUSP_REST; }
       else {
         w.len = Math.max(0, d - WHEEL_R); w.comp = SUSP_REST - w.len; w.contact = true; contacts++;
-        if (g.surf === 1) onIce++; if (g.surf === 2) onBank++;
+        
       }
       w.mx = _p.x; w.my = _p.y; w.mz = _p.z; w.gh = g.h;
       if (w.contact) { groundNormal(_p.x, _p.z, this.trackIdx, g.h, _gn); w.nx = _gn.x; w.ny = _gn.y; w.nz = _gn.z; }
@@ -252,21 +249,22 @@ class Racer {
     const arbF = (this.wheelState[0].contact && this.wheelState[1].contact) ? (this.wheelState[0].comp - this.wheelState[1].comp) * arb : 0;
     const arbR = (this.wheelState[2].contact && this.wheelState[3].contact) ? (this.wheelState[2].comp - this.wheelState[3].comp) * arb : 0;
 
-    let driveWheels = 0; for (const w of this.wheelState) if (w.contact) driveWheels++;
-    let slipSum = 0;
+    let driveWheels = 0, lost = 0; for (const w of this.wheelState) { if (w.contact) driveWheels++; if (!this.model.wheels[w.def.key].attached) lost++; }
+    const driveForce = engineA * m * (1 - 0.12 * lost);
+    let slipSum = 0, muSum = 0;
     for (let i = 0; i < 4; i++) {
       const w = this.wheelState[i], wd = w.def;
       w.steer = wd.front ? this.steer : 0;
-      if (!w.contact) { w.load = 0; w.slip = 0; w.spinRate = lerp(w.spinRate, this.throttle * 30, 0.05); continue; }
+      if (!w.contact) { w.load = 0; w.slip = 0; w.sy = 0; w.vPrev = null; w.u = lerp(w.u, this.alive ? this.throttle * 14 + vF * 0.8 : 0, 0.05); w.spinRate = w.u / WHEEL_R; continue; }
       const cv = (w.comp - w.prevComp) / dt; // compression velocity: softer bump, firmer rebound
       let Fs = this.k * w.comp + this.c * cv * (cv > 0 ? 0.75 : 1.35);
       Fs += (i === 0 ? arbF : i === 1 ? -arbF : i === 2 ? arbR : -arbR);
       if (w.len < 0.03) Fs += this.k * 6 * (0.03 - w.len);
       Fs = clamp(Fs, 0, m * GRAVITY * 2.6);
       w.load = Fs;
-      // suspension force along body up at mount
+      // the ground pushes along its own normal (along the body axis a car with a sagging nose would be pulled forward for free)
       _p.set(w.mx, w.my, w.mz);
-      _t1.copy(U).multiplyScalar(Fs); _force.add(_t1);
+      _t1.set(w.nx, w.ny, w.nz).multiplyScalar(Fs); _force.add(_t1);
       _r.copy(_p).sub(this.pos); _t2.crossVectors(_r, _t1); _torque.add(_t2);
       // contact point & velocity
       _p.addScaledVector(U, -(w.len + WHEEL_R));
@@ -278,39 +276,52 @@ class Racer {
       _wf.copy(F).multiplyScalar(cs).addScaledVector(S, sn); _wf.addScaledVector(_gn, -_wf.dot(_gn)).normalize();
       _ws.copy(S).multiplyScalar(cs).addScaledVector(F, -sn); _ws.addScaledVector(_gn, -_ws.dot(_gn)).normalize();
       const vLong = _v.dot(_wf), vLat = _v.dot(_ws);
-      const surf = SURF[w.surf];
+      const surf = SURF[w.surf], av = Math.abs(vLong);
+      // mud sticks to the tyre and costs grip on hard ground until it is driven off
+      w.dirt = clamp(w.dirt + surf.dirt * Math.max(av, Math.abs(w.u)) * dt, 0, 1);
       // load sensitivity: an overloaded tyre gives proportionally less grip (weight transfer matters)
       const loadK = clamp(1.1 - 0.1 * Fs / (m * GRAVITY * 0.25), 0.82, 1.1);
-      let mu = surf.mu * cls.grip * loadK * (this.alive ? 1 : 0.8) * (pro ? 0.94 : 1);
-      // pro: hard braking can lock the wheels (no ABS) on low grip
-      const lockBrake = pro && brakeForce > 0 && this.brake > 0.8 && vLong > 3 && brakeForce * (wd.front ? 0.3 : 0.2) > mu * Fs * 1.05;
-      const locked = (!wd.front && this.handbrake) || !this.alive || lockBrake;
-      // longitudinal
-      let Fx = 0;
-      const share = wd.front ? 0.45 : 0.55;
-      if (driveWheels > 0 && this.alive) Fx += driveForce * share * 2 / Math.max(2, driveWheels);
-      if (brakeForce > 0) Fx -= Math.sign(vLong) * brakeForce * (wd.front ? 0.3 : 0.2);
-      if (engBrake > 0) Fx -= Math.sign(vLong) * engBrake * share * 2 / Math.max(2, driveWheels);
-      Fx -= vLong * surf.roll * m * 0.25 / Math.max(1, Math.abs(vLong)) * Math.min(1, Math.abs(vLong));
-      if (locked && Math.abs(vLong) > 0.3) Fx = -Math.sign(vLong) * mu * Fs * 0.75;
-      else if (locked) Fx = -vLong * m * 0.25 / dt * 0.5;
-      // lateral (slip-angle tyre model)
-      const alpha = Math.atan2(vLat, Math.abs(vLong) + 2.5);
-      let latMu = mu * (locked ? 0.42 : wd.front ? 1 : lerp(1, DRIFT.rearGrip, this.driftK));
-      let Fy = -Fs * latMu * pacejka(alpha);
-      const FyCap = Math.abs(vLat) * (m * 0.25) / dt * 0.9; Fy = clamp(Fy, -FyCap, FyCap);
-      // friction circle
-      const Fmax = Fs * mu;
-      if (Math.abs(Fx) > Fmax * 0.92 && !locked && this.driftK < 0.3) { Fx = Math.sign(Fx) * Fmax * 0.92; Fy *= 0.55; w.spinRate = vLong / WHEEL_R + Math.sign(Fx) * 12; }
-      else w.spinRate = vLong / WHEEL_R;
-      const tot = Math.hypot(Fx, Fy); if (tot > Fmax) { Fx *= Fmax / tot; Fy *= Fmax / tot; }
-      w.slip = Math.min(1, Math.abs(alpha) * 2.2 + (locked && Math.abs(vLong) > 2 ? 0.8 : 0) + (Math.abs(w.spinRate * WHEEL_R - vLong) > 4 ? 0.6 : 0));
+      const mu = surfaceGrip(w.surf, av) * cls.grip * loadK * (1 - (surf.dirt < 0 ? w.dirt * DIRT_GRIP_LOSS : 0)) * (this.alive ? 1 : 0.8) * (pro ? 0.94 : 1);
+      muSum += mu;
+      w.u += vLong - (w.vPrev === null ? vLong : w.vPrev); w.vPrev = vLong; // the wheel is carried along by the car, so only the slip is solved below
+      // slip in units of the slip where this surface grips best: sx along the wheel, sy across (builds up over a short roll)
+      const vRef = Math.max(av, 3), sx = (w.u - vLong) / vRef / surf.peakX;
+      w.sy += (Math.atan2(vLat, av + 2.5) / surf.peakY - w.sy) * Math.min(1, (av + 5) * dt / TYRE.relax);
+      const sy = w.sy, rho = Math.hypot(sx, sy), B = Math.tan(Math.PI / 2 / surf.fall);
+      const D = mu * Fs, f = rho > 1e-3 ? D * Math.sin(surf.fall * Math.atan(B * rho)) / rho : D * surf.fall * B;
+      let Fx = f * sx, Fy = -f * sy * (wd.front ? 1 : lerp(1, DRIFT.rearGrip, this.driftK));
+      const FxCap = Math.abs(w.u - vLong) * (m * 0.25) / dt * 0.9, FyCap = Math.abs(vLat) * (m * 0.25) / dt * 0.9; // never push past rest
+      Fx = clamp(Fx, -FxCap, FxCap); Fy = clamp(Fy, -FyCap, FyCap);
+
+      // wheel spin: engine torque against the ground; traction control and ABS trim it (weakly in "pro")
+      const share = wd.front ? 0.45 : 0.55, locked = (!wd.front && this.handbrake) || !this.alive;
+      let Fd = this.alive ? driveForce * surf.drive * share * 2 / Math.max(2, driveWheels) : 0;
+      const over = Math.sign(Fd) * sx - (pro ? TYRE.tcsPro : lerp(TYRE.tcs, TYRE.tcsDrift, this.driftK));
+      if (over > 0) Fd *= Math.max(0.12, 1 - over * 0.6);
+      let Fb = brakeForce * (wd.front ? 0.3 : 0.2) + engBrake * share * 0.5;
+      if (locked) Fb = m * 40;
+      else if (!pro && brakeForce > 0) Fb = Math.min(Fb, surf.stop * m * (wd.front ? 0.3 : 0.2)) * clamp(1.9 + sx * 0.75, 0.08, 1); // ABS lets go when the wheel runs slower than the road
+      const M = m * TYRE.wheelMass, K = dt * f / (vRef * surf.peakX); // implicit step: the contact is much stiffer than the time step
+      w.u += dt * (Fd - Fx) / (M + K);
+      const stop = dt * Fb / (M + K); w.u = Math.abs(w.u) <= stop ? 0 : w.u - Math.sign(w.u) * stop;
+      w.spinRate = w.u / WHEEL_R;
+      w.slip = clamp(Math.abs(Math.atan2(vLat, av + 2.5)) * 2.2 + clamp((Math.abs(sx) - 1.3) * 0.35, 0, 0.85) * Math.min(1, Math.max(av, Math.abs(w.u)) / 3), 0, 1);
       slipSum += w.slip;
+      // soft ground also has to be ploughed through
+      if (av > 0.05) Fx -= Math.sign(vLong) * Math.min((surf.roll * Math.min(1, av) + surf.plough * av) * m * 0.25, av * m * 0.25 / dt * 0.5);
+      Fy -= vLat * surf.plough * 1.4 * m * 0.25;
       _t1.copy(_wf).multiplyScalar(Fx).addScaledVector(_ws, Fy);
       _force.add(_t1);
       _p.addScaledVector(U, 0.32); // apply slightly above contact to tame rolling
       _r.copy(_p).sub(this.pos); _t2.crossVectors(_r, _t1); _torque.add(_t2);
     }
+    // limited-slip differentials pull the two wheels of an axle together
+    for (let i = 0; i < 4; i += 2) {
+      const l = this.wheelState[i], r = this.wheelState[i + 1];
+      if (l.contact && r.contact && this.throttle > 0) { const e = (r.u - l.u) * Math.min(0.5, dt * 14); l.u += e; r.u -= e; }
+    }
+    this.driveSpeed = (this.wheelState[0].u + this.wheelState[1].u + this.wheelState[2].u + this.wheelState[3].u) / 4;
+    if (contacts) { this.mu = muSum / contacts; const rear = this.wheelState[2].contact ? this.wheelState[2] : this.wheelState[3]; if (rear.contact) this.surface = rear.surf; }
     this.wheelsOnGround = contacts;
     this.onGround = contacts >= 2;
     this.slipAudio = this.onGround ? clamp(slipSum / 4 * (this.speed / 20), 0, 1.2) : 0;
@@ -326,7 +337,7 @@ class Racer {
     const yawRate = this.ang.dot(U);
     if (this.onGround && this.alive) {
       const wb = 2.64 * s;
-      const rMax = SURF[this.wheelState[0].surf].mu * cls.grip * GRAVITY * (this.handbrake ? 2.2 : 1.25) / Math.max(5, Math.abs(vF));
+      const rMax = this.mu * GRAVITY * (this.handbrake ? 2.2 : 1.25) / Math.max(5, Math.abs(vF));
       const targetYaw = clamp(vF * Math.tan(this.steer) / wb, -rMax, rMax);
       const help = (arcade ? 0.45 : 0.2) * (this.handbrake ? 1.5 : 1);
       const err = targetYaw - yawRate;
@@ -339,7 +350,7 @@ class Racer {
         const want = clamp(this.pathRate + (slide + this.driftDir * depth) * (pro ? 3.2 : 4.2), -2.8, 2.8);
         _torque.addScaledVector(U, (want - yawRate) * this.Ilocal.y * 9 * this.driftK);
         // a held slide also pulls the path tighter than plain steering would
-        if (this.drifting && vh > 4) { const pull = SURF[this.wheelState[0].surf].mu * 4.5 * m * this.driftK * this.driftDir * Math.min(1, Math.abs(slide) / 0.4); _force.x += this.vel.z / vh * pull; _force.z -= this.vel.x / vh * pull; }
+        if (this.drifting && vh > 4) { const pull = this.mu * 4.5 * m * this.driftK * this.driftDir * Math.min(1, Math.abs(slide) / 0.4); _force.x += this.vel.z / vh * pull; _force.z -= this.vel.x / vh * pull; }
       }
       // stability: if sliding badly sideways and not handbraking, damp yaw
       const beta = Math.atan2(this.vel.dot(S), Math.max(2, Math.abs(vF)));
@@ -378,7 +389,7 @@ class Racer {
       _t1.copy(_gn).multiplyScalar(Fn);
       _v.addScaledVector(_gn, -vn); // tangential sliding velocity
       const vt = _v.length();
-      if (vt > 0.01) { const fr = Math.min(0.55 * Fn, vt * m * 0.25 / dt) / vt; _t1.addScaledVector(_v, -fr); }
+      if (vt > 0.01) { const fr = Math.min((this.alive ? 0.25 : 0.55) * Fn, vt * m * 0.25 / dt) / vt; _t1.addScaledVector(_v, -fr); }
       _force.add(_t1); _r.copy(_p).sub(this.pos); _t2.crossVectors(_r, _t1); _torque.add(_t2);
       if (vt > 6) scraping = true;
       if (pen > 0.6) this.pos.y += (pen - 0.6); // never sink
@@ -574,22 +585,30 @@ class Racer {
       // tyre tracks (rear wheels always, fronts only when sliding)
       if (!w.def.front || w.slip > 0.45) {
         const slide = Math.max(this.driftK, this.handbrake ? 0.8 : 0);
-        const a = clamp(0.07 + w.slip * 0.45 + slide * 0.35, 0, 0.85) * (w.surf === 1 ? 0.6 : 1);
-        if (!w.lastMark) w.lastMark = [w.cx, w.cy, w.cz];
+        let a = clamp(0.07 + w.slip * 0.45 + slide * 0.35, 0, 0.85) * (w.surf === ICE ? 0.6 : 1), tint = surf.mark;
+        if (w.surf === MUD) a = clamp(a + 0.4, 0, 0.9);
+        else if (w.dirt > 0.08) { tint = SURF[MUD].mark; a = clamp(a + w.dirt * 0.6, 0, 0.85); } // muddy tyres paint the clean road
+        else if (w.surf === ASPHALT) a = clamp((w.slip - 0.25) * 1.1 + slide * 0.35, 0, 0.8);
+        if (!tint || a < 0.03) w.lastMark = null;
+        else if (!w.lastMark) w.lastMark = [w.cx, w.cy, w.cz];
         else {
           const dx = w.cx - w.lastMark[0], dz = w.cz - w.lastMark[2];
           if (dx * dx + dz * dz > 0.5) {
-            addSkidSegment(w.lastMark[0], w.lastMark[1] + 0.035, w.lastMark[2], w.cx, w.cy + 0.035, w.cz, (0.3 + slide * 0.16) * this.cls.scale, a);
+            addSkidSegment(w.lastMark[0], w.lastMark[1] + 0.035, w.lastMark[2], w.cx, w.cy + 0.035, w.cz, (0.3 + slide * 0.16) * this.cls.scale, a, tint);
             w.lastMark[0] = w.cx; w.lastMark[1] = w.cy; w.lastMark[2] = w.cz;
           }
         }
       }
-      // snow spray
+      // spray
       if (this.fxTimer > 0.03 && !w.def.front) {
         const k = (w.slip * 1.5 + this.driftK * 1.2 + surf.spray * Math.min(1, this.speed / 20)) * (QL === QUALITY_LEVELS[2] ? 0.5 : 1);
-        if (k > 0.35 && Math.random() < k) emitSnowSpray(w.cx, w.cy, w.cz, -this.vel.x * 0.6, -this.vel.z * 0.6, 1, 0.7 + k * 0.4);
+        if (k > 0.35 && Math.random() < k) emitSurfaceSpray(w.surf, w.cx, w.cy, w.cz, -this.vel.x * 0.6, -this.vel.z * 0.6, Math.min(1.8, 0.7 + k * 0.4), Math.max(w.slip, this.driftK));
       }
     }
+    // the body gets dirty in mud and washes off in water and snow
+    const wash = this.surface === MUD ? 0.16 : this.surface === WATER ? -0.5 : this.surface === ASPHALT || this.surface === GRAVEL ? 0 : -0.035;
+    this.mud = clamp(this.mud + wash * Math.min(1, this.speed / 12) * dt, 0, 1);
+    if (Math.abs(this.mud - this.paintMud) > 0.03) { this.paintMud = this.mud; this.model.paint.color.setHex(this.profile.primary).lerp(MUD_PAINT, this.mud * 0.72); }
     if (this.fxTimer > 0.03) {
       this.fxTimer = 0;
       if (this.turboActive) { const p = this.localToWorld(-0.55 * this.cls.scale, 0.32 - COM_H, -2.4 * this.cls.scale, _p); emitTurboFlame(p.x, p.y, p.z, F.x, F.z); }

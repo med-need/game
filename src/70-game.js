@@ -77,6 +77,7 @@ function initTrackPickups() {
   for (let i = 0; i < 8; i++) {
     const idx = (i * 60 + 44) % TRACK_SAMPLES, lat = i % 2 === 0 ? -5.2 : 5.2;
     const p = trackPoints[idx], r = trackRights[idx], def = BONUS_DEFS[i % 4];
+    if (RAMPS.some(q => Math.abs(idxDelta(q.trackIdx, idx)) < 6)) continue;
     spawnBonus(p.x + r.x * lat, p.y + 1.4, p.z + r.z * lat, def, idx, lat);
   }
 }
@@ -290,6 +291,13 @@ function buildMinimapBase() {
   const path = () => { c.beginPath(); for (let i = 0; i <= TRACK_SAMPLES; i += 3) { const p = trackPoints[i % TRACK_SAMPLES]; i ? c.lineTo(mmX(p.x), mmY(p.z)) : c.moveTo(mmX(p.x), mmY(p.z)); } c.closePath(); };
   path(); c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = 16; c.lineJoin = 'round'; c.stroke();
   path(); c.strokeStyle = 'rgba(226,240,255,0.85)'; c.lineWidth = 10; c.stroke();
+  if (TRACK.map) { // stretches in the colours of their surface
+    c.lineWidth = 10; c.lineCap = 'butt';
+    for (let i = 0; i < TRACK_SAMPLES; i += 2) {
+      const p = trackPoints[i], q = trackPoints[idxWrap(i + 3)]; c.strokeStyle = SURF[roadSurface(i, 0)].color;
+      c.beginPath(); c.moveTo(mmX(p.x), mmY(p.z)); c.lineTo(mmX(q.x), mmY(q.z)); c.stroke();
+    }
+  }
   ICE_PATCHES.forEach(ip => { const p = trackPoints[ip.ic]; c.fillStyle = 'rgba(56,189,248,0.8)'; c.beginPath(); c.arc(mmX(p.x), mmY(p.z), 4, 0, 6.28); c.fill(); });
   RAMPS.forEach(r => { c.fillStyle = '#facc15'; c.fillRect(mmX(r.x) - 3, mmY(r.z) - 3, 6, 6); });
   const p0 = trackPoints[0], r0 = trackRights[0];
@@ -313,7 +321,7 @@ function drawMinimap() {
   }
 }
 const el = {};
-['hud-lap', 'hud-pos', 'hud-alive', 'hud-points', 'hud-lb', 'hud-hp', 'turbo-bar-fill', 'hp-bar-fill', 'drift', 'speed-value', 'active-bonuses', 'hud-time', 'hud-laptime', 'hud-best', 'gear', 'wrong-way', 'storm-warn'].forEach(id => el[id] = $(id));
+['hud-lap', 'hud-pos', 'hud-alive', 'hud-points', 'hud-lb', 'hud-hp', 'turbo-bar-fill', 'hp-bar-fill', 'drift', 'speed-value', 'active-bonuses', 'hud-time', 'hud-laptime', 'hud-best', 'gear', 'surface', 'wrong-way', 'storm-warn'].forEach(id => el[id] = $(id));
 const schZones = { front: $('sch-z-front'), rear: $('sch-z-rear'), left: $('sch-z-left'), right: $('sch-z-right') };
 const schWheels = { fl: $('sch-w-fl'), fr: $('sch-w-fr'), rl: $('sch-w-rl'), rr: $('sch-w-rr') };
 const zoneColor = (v) => v > 60 ? '#22c55e' : v > 30 ? '#f59e0b' : '#ef4444';
@@ -342,6 +350,7 @@ function updateHUD() {
   if (hudCache.driftOn !== showDrift) { hudCache.driftOn = showDrift; el['drift'].style.display = showDrift ? 'block' : 'none'; }
   if (showDrift) setText(el['drift'], 'drift', `Дрифт ${dp}${player.driftMul > 1 ? ` <i>×${String(player.driftMul).replace('.', ',')}</i>` : ''}`);
   setText(el['gear'], 'gear', player.gear || 'N');
+  if (hudCache.surf !== player.surface) { hudCache.surf = player.surface; el['surface'].textContent = SURF[player.surface].name; el['surface'].style.setProperty('--c', SURF[player.surface].color); }
   if (STATE.phase !== 'countdown' && STATE.elapsed > 1.2) $('countdown').style.display = 'none';
   if (STATE.frame % 6 === 0) {
     setText(el['hud-time'], 'time', fmtTime(STATE.elapsed) === '—' ? '0:00.0' : fmtTime(STATE.elapsed));
@@ -426,10 +435,12 @@ function buildMenu() {
   sw.innerHTML = PLAYER_COLORS.map((c, i) => `<button class="sw" data-i="${i}" style="background:linear-gradient(135deg,#${new THREE.Color(c.p).getHexString()} 55%,#${new THREE.Color(c.a).getHexString()} 55%)"></button>`).join('');
   sw.querySelectorAll('.sw').forEach(b => b.addEventListener('click', () => { SETTINGS.color = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
   document.querySelectorAll('.mode[data-mode]').forEach(b => b.addEventListener('click', () => { if (b.dataset.mode !== MODE) setMode(b.dataset.mode); }));
+  $('track-seg').innerHTML = Object.entries(TRACK_DEFS).map(([id, t]) => `<button data-v="${id}">${t.name}</button>`).join('');
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.opt;
     seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       let v = b.dataset.v; if (key === 'laps' || key === 'camera') v = +v; if (key === 'autoGas') { setAutoGas(v === 'true'); return; } if (key === 'sound') { if (SETTINGS.sound !== (v === 'true')) toggleSound(); return; }
+      if (key === 'track') { if (v !== SETTINGS.track) setTrack(v); return; }
       SETTINGS[key] = v; saveSettings(); syncMenu();
       if (key === 'tod') applyTimeOfDay(v);
       if (key === 'quality') { CONFIG.autoLevel = 0; applyQualitySettings(); setNightProps(currentTod.night); }
@@ -451,8 +462,17 @@ function syncMenu() {
   const length = MODE === 'arena' ? `${SETTINGS.laps} хв` : `${SETTINGS.laps} ${SETTINGS.laps < 5 ? 'кола' : 'кіл'}`;
   $('setup-summary').textContent = `${label('difficulty')}, ${length}, ${label('tod')}`;
   document.querySelectorAll('.mode[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === MODE));
+  $('track-row').hidden = MODE === 'arena';
   $('laps-label').textContent = MODE === 'arena' ? 'Раунд, хв' : 'Кола';
   $('btn-start-game').textContent = MODE === 'arena' ? 'На арену' : 'Старт';
+}
+// the scenery of a track is built the first time it is chosen, so show the choice before the short pause
+function setTrack(id) {
+  SETTINGS.track = id; saveSettings(); syncMenu();
+  setTimeout(() => {
+    if (STATE.phase !== 'menu' || SETTINGS.track !== id) return;
+    useTrack(id); useRacingLine(); buildTrackWorld(); setNightProps(currentTod.night); setMode(MODE);
+  }, 30);
 }
 // switch map + rules ('race' | 'arena')
 function setMode(m) {
@@ -486,6 +506,7 @@ function clearRaceVisuals() {
   $('killfeed').innerHTML = ''; dmgPopups.forEach(p => p.el.remove()); dmgPopups.length = 0;
 }
 function startRace() {
+  if (TRACK.id !== SETTINGS.track) { useTrack(SETTINGS.track); useRacingLine(); buildTrackWorld(); setNightProps(currentTod.night); setMode(MODE); }
   audio.init(); audio.resume();
   if (allRacers[0].cls !== CAR_CLASSES[SETTINGS.carClass]) rebuildPlayer();
   clearRaceVisuals(); initPickups();
@@ -766,7 +787,7 @@ async function boot() {
     bootProgress(0.1, 'Завантаження шрифтів…');
     await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]);
     try { await Promise.race([document.fonts.load('900 54px "Roboto Condensed"', 'Зимове 3D'), new Promise(r => setTimeout(r, 1200))]); } catch (e) {}
-    bootProgress(0.25, 'Будуємо Крижане Кільце й Арену…'); await tick();
+    bootProgress(0.25, 'Будуємо трасу й арену…'); await tick();
     buildWorld();
     buildMinimapBase();
     bootProgress(0.7, 'Готуємо машини…'); await tick();
@@ -793,7 +814,7 @@ async function boot() {
 window.__zr = {
   STATE, SETTINGS, INPUT, get racers() { return allRacers; }, get player() { return player; }, startRace, endRace, showMenu,
   simulate(seconds) { const n = Math.round(seconds / FIXED_DT); for (let i = 0; i < n; i++) { if (STATE.phase === 'countdown') { updateCountdown(FIXED_DT); } simStep(FIXED_DT); updatePickups(FIXED_DT); } },
-  RL, TRACK_LENGTH, ARENA, setMode, get mode() { return MODE; },
+  get RL() { return RL; }, get TRACK() { return TRACK; }, get TRACK_LENGTH() { return TRACK_LENGTH; }, SURF, roadSurface, queryTrack, ARENA, setMode, setTrack, get mode() { return MODE; },
     frame(n) { let t = lastTime; window.__zrStop = false; for (let i = 0; i < (n || 1); i++) { t += 16.7; animateBody(t); } window.__zrStop = true; },
   camera, scene, renderer
 };
