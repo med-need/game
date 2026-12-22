@@ -91,7 +91,7 @@ const STATE = {
   leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0
 };
 
-const INPUT = { up: false, down: false, left: false, right: false, space: false, turbo: false, boost: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
+const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, boost: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
 
 // -------------------- MATH UTILS --------------------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

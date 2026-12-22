@@ -51,11 +51,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 /* ---------- world-space layers ---------- */
 #rival-tags-layer,#popups-layer{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 #rival-tags-layer{z-index:6}#popups-layer{z-index:8}
-.rival-tag{position:absolute;top:0;left:0;width:80px;will-change:transform;display:none;flex-direction:column;align-items:center;gap:2px}
-.rival-tag-header{padding:0 5px;border-radius:3px;background:var(--plate);font-size:11px;font-weight:700;line-height:15px;white-space:nowrap}
-.rival-tag-header b,.rival-tag-goal{display:none}
-.rival-hp-track{width:34px;height:3px;background:rgba(14,26,43,.7)}
-.rival-hp-fill{height:100%;width:100%;background:var(--good)}
+.rival-tag{position:absolute;top:0;left:0;width:80px;will-change:transform;display:none;justify-content:center;font-size:9px;font-weight:700;line-height:1;white-space:nowrap;color:#fff;text-shadow:0 0 2px var(--ink),0 0 2px var(--ink),0 0 3px var(--ink)}
+.compact .rival-tag{font-size:7px}
 .dmg-popup{position:absolute;top:0;left:0;will-change:transform,opacity;font-weight:800;font-size:15px;white-space:nowrap;text-shadow:0 1px 2px rgba(14,26,43,.9),0 0 6px rgba(14,26,43,.55)}
 #hit-flash{position:fixed;inset:0;z-index:7;pointer-events:none;opacity:0;transition:opacity .16s;box-shadow:inset 0 0 90px 20px rgba(239,68,68,.55)}
 #hit-flash.shield{box-shadow:inset 0 0 90px 20px rgba(56,189,248,.5)}
@@ -113,25 +110,27 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #gear{font-size:15px;font-weight:800;color:var(--txt);min-width:.8em;text-align:center}
 
 /* ---------- touch ---------- */
-#touch-controls{position:fixed;inset:0;z-index:12;pointer-events:none;display:none;--b:clamp(54px,15.5vmin,68px);--edge:12px}
+#touch-controls{position:fixed;inset:0;z-index:12;pointer-events:none;display:none;--b:clamp(54px,15.5vmin,68px);--d:clamp(44px,13vmin,56px);--edge:12px}
 #touch-controls>*{pointer-events:auto;touch-action:none}
 .pad{position:relative;display:flex;align-items:center;justify-content:center;border-radius:8px;background:rgba(14,26,43,.5);overflow:hidden;font-size:13px;font-weight:700}
 .pad svg{width:24px;height:24px;fill:currentColor}
 .pad *{pointer-events:none}
 /* hit areas run to the screen corners and the thumb may slide from one pad to the next */
-#tc-steer,#tc-pedals{position:absolute;bottom:0;display:flex;align-items:flex-end;gap:5px;padding:22px 16px calc(14px + var(--sab))}
-#tc-steer{left:0;padding-left:calc(var(--edge) + var(--sal))}#tc-pedals{right:0;padding-right:calc(var(--edge) + var(--sar))}
-#tc-steer .pad{width:var(--b);height:var(--b)}
-#tc-brake{width:var(--b);height:var(--b)}#tc-gas{width:var(--b);height:calc(var(--b)*1.45)}
+#tc-dpad,#tc-pedals{position:absolute;bottom:0;display:flex;align-items:flex-end;gap:5px;padding:16px 16px calc(12px + var(--sab))}
+#tc-dpad{left:0;padding-left:calc(var(--edge) + var(--sal))}#tc-pedals{right:0;padding-right:calc(var(--edge) + var(--sar))}
+#dpad-face{display:grid;grid-template:repeat(3,var(--d))/repeat(3,var(--d));gap:3px;pointer-events:none}
+#tc-up{grid-area:1/2}#tc-left{grid-area:2/1}#tc-right{grid-area:2/3}#tc-down{grid-area:3/2}
+#tc-left svg{transform:rotate(-90deg)}#tc-right svg{transform:rotate(90deg)}#tc-down svg{transform:rotate(180deg)}
+#tc-hand{width:var(--b);height:var(--b)}#tc-gas{width:var(--b);height:calc(var(--b)*1.45)}
 .pad.pressed{background:#fff;color:var(--ink)}
 #tc-gas{--charge:100%}
 #tc-gas::before{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--charge);background:var(--hot);opacity:.6}
 #tc-gas span{position:relative}
 #tc-gas.pressed{color:#fff;background:rgba(14,26,43,.5);box-shadow:inset 0 0 0 2px #fff}
 #tc-gas.boost::before{opacity:1}
-#stick{display:none;width:calc(var(--b)*2 + 5px)!important;border-radius:99px}
-#stick-knob{width:calc(var(--b)*.72);height:calc(var(--b)*.72);border-radius:50%;background:#fff}
-.stick-mode #stick{display:flex}.stick-mode #tc-left,.stick-mode #tc-right{display:none}
+#stick{display:none;grid-area:1/1/4/4;border-radius:50%}
+#stick-knob{width:calc(var(--d)*1.1);height:calc(var(--d)*1.1);border-radius:50%;background:#fff}
+.stick-mode #stick{display:flex}.stick-mode #dpad-face>.pad:not(#stick){display:none}
 #tc-auto{position:absolute;z-index:1;right:calc(var(--edge) + var(--sar));bottom:calc(14px + var(--sab) + var(--b)*1.45 + 10px);height:26px;padding:0 8px;border-radius:5px;font-size:12px;font-weight:700;background:rgba(14,26,43,.5);color:var(--mut)}
 #tc-auto::before{content:'';position:absolute;inset:-12px -12px -4px -16px}
 #tc-auto.on{background:#fff;color:var(--ink)}
@@ -213,6 +212,8 @@ details summary{cursor:pointer;color:var(--mut)}
 .compact #spectate-bar .hbtn{height:40px}
 .pt #spectate-bar[style*=flex]~.speed{bottom:calc(100px + var(--sab))}.ls #spectate-bar[style*=flex]~.speed{bottom:calc(76px + var(--sab))}
 
+.pt .speed{left:calc(12px + var(--sal));transform:none;bottom:calc(24px + var(--sab) + clamp(44px,13vmin,56px)*3 + 6px)}
+
 /* menu: the car in the middle, choices under the thumbs */
 .compact #menu{overflow:hidden;touch-action:none}
 .compact .menu-col{width:100%;height:100%;min-height:0;padding:0;gap:0;background:none}
@@ -260,7 +261,7 @@ details summary{cursor:pointer;color:var(--mut)}
 .ls .modal-card,.ls #finish-modal .modal-card{width:min(700px,100%);display:grid;grid-template-columns:minmax(170px,.55fr) 1fr;grid-template-rows:1fr auto;gap:10px 16px}
 .ls .m-head{grid-area:1/1}.ls .modal-card .btns{grid-area:2/1}
 .ls .modal-card>.opts,.ls .modal-card>.results{grid-area:1/2/3/3;align-self:center}
-@media (max-width:349px){.results{font-size:13px}.results th{font-size:11px}.results th,.results td{padding-left:2px;padding-right:2px}.compact .speed{display:none}}
+@media (max-width:349px){.results{font-size:13px}.results th{font-size:11px}.results th,.results td{padding-left:2px;padding-right:2px}}
 @media (max-width:600px){.ls .col-lap{display:none}}
 @media (prefers-reduced-motion:reduce){.sheet-card,#storm-warn,#wrong-way{animation:none!important}}
 </style>
@@ -335,14 +336,16 @@ details summary{cursor:pointer;color:var(--mut)}
 </div>
 
 <div id="touch-controls">
-  <div id="tc-steer">
-    <div class="pad" id="tc-left"><svg viewBox="0 0 24 24"><path d="M16 4 6 12l10 8z"/></svg></div>
-    <div class="pad" id="tc-right"><svg viewBox="0 0 24 24"><path d="M8 4l10 8-10 8z"/></svg></div>
+  <div id="tc-dpad"><div id="dpad-face">
+    <div class="pad" id="tc-up"><svg viewBox="0 0 24 24"><path d="M12 6 4 17h16z"/></svg></div>
+    <div class="pad" id="tc-left"><svg viewBox="0 0 24 24"><path d="M12 6 4 17h16z"/></svg></div>
+    <div class="pad" id="tc-right"><svg viewBox="0 0 24 24"><path d="M12 6 4 17h16z"/></svg></div>
+    <div class="pad" id="tc-down"><svg viewBox="0 0 24 24"><path d="M12 6 4 17h16z"/></svg></div>
     <div class="pad" id="stick"><i id="stick-knob"></i></div>
-  </div>
+  </div></div>
   <button id="tc-auto" aria-label="Автогаз">Автогаз</button>
   <div id="tc-pedals">
-    <div class="pad" id="tc-brake"><span>Гальмо</span></div>
+    <div class="pad" id="tc-hand"><span>Ручник</span></div>
     <div class="pad" id="tc-gas"><span>Газ</span></div>
   </div>
   <button id="tc-recover">На трасу</button>
@@ -382,7 +385,7 @@ details summary{cursor:pointer;color:var(--mut)}
         <label id="laps-label">Кола</label><div class="seg" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
         <label>Час доби</label><div class="seg" data-opt="tod"><button data-v="day">День</button><button data-v="sunset">Захід</button><button data-v="night">Ніч</button></div>
         <label>Газ</label><div class="seg" data-opt="autoGas"><button data-v="true">Автогаз</button><button data-v="false">Педаль</button></div>
-        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button></div>
+        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Хрестовина</button><button data-v="stick">Джойстик</button></div>
         <label>Стабілізація</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
         <label>Графіка</label><div class="seg" data-opt="quality"><button data-v="auto">Авто</button><button data-v="high">Висока</button><button data-v="medium">Середня</button><button data-v="low">Швидка</button></div>
     </div>
@@ -403,7 +406,7 @@ details summary{cursor:pointer;color:var(--mut)}
       <button class="primary" id="btn-start-game">Старт</button>
     </div>
     <div class="hint">
-      <b>W</b> газ, двічі поспіль турбо. <b>S</b> або <b>пробіл</b> гальмо, з поворотом на швидкості занос. <b>A D</b> кермо. <b>G</b> автогаз, <b>C</b> камера, <b>R</b> на трасу, <b>M</b> звук, <b>Esc</b> пауза. Геймпад теж працює.
+      <b>W</b> газ, двічі поспіль турбо. <b>S</b> гальмо, <b>пробіл</b> ручник: у повороті пускає в занос. <b>A D</b> кермо. <b>G</b> автогаз, <b>C</b> камера, <b>R</b> на трасу, <b>M</b> звук, <b>Esc</b> пауза. Геймпад теж працює.
     </div>
    </div>
   </div>
@@ -415,7 +418,7 @@ details summary{cursor:pointer;color:var(--mut)}
     <div class="m-head"><h2>Пауза</h2></div>
     <div class="opts">
       <label>Газ</label><div class="seg" data-opt="autoGas"><button data-v="true">Автогаз</button><button data-v="false">Педаль</button></div>
-        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button></div>
+        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Хрестовина</button><button data-v="stick">Джойстик</button></div>
         <label>Стабілізація</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
       <label>Камера</label><div class="seg" data-opt="camera"><button data-v="0">Ізометрія</button><button data-v="1">Панорама</button><button data-v="2">За авто</button></div>
       <label>Звук</label><div class="seg" data-opt="sound"><button data-v="true">Увімкнено</button><button data-v="false">Вимкнено</button></div>

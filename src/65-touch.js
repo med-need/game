@@ -4,40 +4,49 @@
 const isCompact = () => document.documentElement.classList.contains('compact');
 
 // ---------- driving controls ----------
-const STICK_RANGE = 46;   // px of thumb travel for full steering lock
-const steerZone = $('tc-steer'), stickKnob = $('stick-knob');
-let steerPointer = null, steerStartX = 0;
-function setSteer(v) { // -1 = full left, 1 = full right
-  INPUT.touchSteer = -v;
-  $('tc-left').classList.toggle('pressed', v < 0); $('tc-right').classList.toggle('pressed', v > 0);
-  stickKnob.style.transform = `translateX(${v * STICK_RANGE}px)`;
+// Left: a cross (gas, brake, left, right) that one thumb rolls over, diagonals press two directions.
+// "Joystick" mode uses the same place, but the steering is proportional to the thumb travel.
+// Right: gas and handbrake. The gas works from both sides.
+const STICK_RANGE = 44;   // px of thumb travel for full steering lock
+const dpad = $('tc-dpad'), stickKnob = $('stick-knob'), pedalZone = $('tc-pedals');
+const pad = { finger: null, x0: 0, y0: 0, steer: 0, gas: false, brake: false };
+const pedalFingers = new Map();
+function syncTouch() {
+  const pedals = new Set(pedalFingers.values()), rightGas = pedals.has('gas');
+  INPUT.touchSteer = -pad.steer;
+  INPUT.up = pad.gas || rightGas; INPUT.down = pad.brake; INPUT.handbrake = pedals.has('handbrake');
+  const mark = (id, on) => $(id).classList.toggle('pressed', on);
+  mark('tc-left', pad.steer < 0); mark('tc-right', pad.steer > 0); mark('tc-up', pad.gas); mark('tc-down', pad.brake);
+  mark('tc-gas', rightGas); mark('tc-hand', INPUT.handbrake);
 }
-function steerFromPointer(e) {
-  if (SETTINGS.steering === 'stick') { setSteer(clamp((e.clientX - steerStartX) / STICK_RANGE, -1, 1)); return; }
-  const r = steerZone.getBoundingClientRect(); // the thumb may slide between the two arrows without lifting
-  setSteer(e.clientX < (r.left + r.right) / 2 ? -1 : 1);
+function readPad(e) {
+  if (SETTINGS.steering === 'stick') {
+    const dx = clamp((e.clientX - pad.x0) / STICK_RANGE, -1, 1), dy = clamp((e.clientY - pad.y0) / STICK_RANGE, -1, 1);
+    pad.steer = Math.abs(dx) < 0.1 ? 0 : dx; pad.gas = dy < -0.45; pad.brake = dy > 0.45;
+    stickKnob.style.transform = `translate(${dx * STICK_RANGE}px,${dy * STICK_RANGE}px)`;
+    return;
+  }
+  const r = $('dpad-face').getBoundingClientRect(), dx = e.clientX - (r.left + r.right) / 2, dy = e.clientY - (r.top + r.bottom) / 2;
+  const len = Math.hypot(dx, dy) || 1, x = dx / len, y = dy / len, live = len > 9; // eight 45-degree sectors around a small dead centre
+  pad.steer = live && Math.abs(x) > 0.383 ? Math.sign(x) : 0; pad.gas = live && y < -0.383; pad.brake = live && y > 0.383;
 }
-steerZone.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); if (steerPointer !== null) return;
-  steerPointer = e.pointerId; steerStartX = e.clientX; steerZone.setPointerCapture(e.pointerId); steerFromPointer(e);
+function releasePad() { Object.assign(pad, { finger: null, steer: 0, gas: false, brake: false }); stickKnob.style.transform = ''; }
+dpad.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); if (pad.finger !== null) return;
+  pad.finger = e.pointerId; pad.x0 = e.clientX; pad.y0 = e.clientY; dpad.setPointerCapture(e.pointerId);
+  readPad(e); if (pad.gas && !pad.steer) gasPressed(); syncTouch();
 });
-steerZone.addEventListener('pointermove', (e) => { if (e.pointerId === steerPointer) steerFromPointer(e); });
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) steerZone.addEventListener(t, (e) => { if (e.pointerId === steerPointer) { steerPointer = null; setSteer(0); } });
+dpad.addEventListener('pointermove', (e) => { if (e.pointerId === pad.finger) { readPad(e); syncTouch(); } });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) dpad.addEventListener(t, (e) => { if (e.pointerId === pad.finger) { releasePad(); syncTouch(); } });
 
-// pedals: every finger drives the pedal it is on, so a thumb can roll from gas to brake
-const pedalZone = $('tc-pedals'), pedalFingers = new Map();
-function syncPedals() {
-  const on = new Set(pedalFingers.values());
-  INPUT.down = on.has('brake'); INPUT.up = on.has('gas');
-  $('tc-brake').classList.toggle('pressed', INPUT.down); $('tc-gas').classList.toggle('pressed', INPUT.up);
-}
-const pedalAt = (e) => (e.clientX < $('tc-gas').getBoundingClientRect().left - 2 ? 'brake' : 'gas');
+// every finger drives the pedal it is on, so a thumb can roll from gas to handbrake
+const pedalAt = (e) => (e.clientX < $('tc-gas').getBoundingClientRect().left - 2 ? 'handbrake' : 'gas');
 pedalZone.addEventListener('pointerdown', (e) => {
   e.preventDefault(); pedalZone.setPointerCapture(e.pointerId);
-  const pedal = pedalAt(e); pedalFingers.set(e.pointerId, pedal); if (pedal === 'gas') gasPressed(); syncPedals();
+  const pedal = pedalAt(e); pedalFingers.set(e.pointerId, pedal); if (pedal === 'gas') gasPressed(); syncTouch();
 });
-pedalZone.addEventListener('pointermove', (e) => { if (pedalFingers.has(e.pointerId)) { pedalFingers.set(e.pointerId, pedalAt(e)); syncPedals(); } });
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pedalZone.addEventListener(t, (e) => { if (pedalFingers.delete(e.pointerId)) syncPedals(); });
+pedalZone.addEventListener('pointermove', (e) => { if (pedalFingers.has(e.pointerId)) { pedalFingers.set(e.pointerId, pedalAt(e)); syncTouch(); } });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pedalZone.addEventListener(t, (e) => { if (pedalFingers.delete(e.pointerId)) syncTouch(); });
 
 // two quick presses on the gas switch the turbo on (touch and keyboard);
 // it runs until the gas is released, or with auto-gas until the next press; braking or an empty tank also ends it
@@ -52,8 +61,7 @@ function gasPressed() {
 $('tc-auto').addEventListener('click', () => setAutoGas(!autoGasOn()));
 
 function releaseTouch() {
-  steerPointer = null; setSteer(0);
-  pedalFingers.clear(); syncPedals(); INPUT.boost = false;
+  releasePad(); pedalFingers.clear(); syncTouch(); INPUT.boost = false;
 }
 function showTouchControls(on) {
   releaseTouch();

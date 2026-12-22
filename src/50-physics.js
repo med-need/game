@@ -31,8 +31,8 @@ function groundNormal(x, z, hint, h0, out) {
 }
 const _gn = new THREE.Vector3();
 function maxSteerLock(car) { const v = Math.max(0, car.forwardSpeed); const arcade = !car.isPlayer || SETTINGS.assist === 'arcade'; return 0.6 / (1 + v * (arcade ? 0.085 : 0.07)) * car.cls.steer; }
-// Drift (player): brake + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
-const DRIFT = { minSpeed: 9, keepSpeed: 6.5, angle: 0.62, coastAngle: 0.42, rearGrip: 0.5, brakeDecel: 2.2 };
+// Drift (player): handbrake + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
+const DRIFT = { minSpeed: 9, keepSpeed: 6.5, angle: 0.62, coastAngle: 0.42, rearGrip: 0.5, holdDecel: 2.2, brakeDecel: 6.5 };
 function pacejka(a) { return Math.sin(1.45 * Math.atan(9.0 * a)); }
 
 class Racer {
@@ -52,9 +52,9 @@ class Racer {
     this.tagEl = null;
     if (!isPlayer) {
       const el = document.createElement('div'); el.className = 'rival-tag';
-      el.innerHTML = `<div class="rival-tag-header"><b style="background:${profile.hex}"></b><span>${profile.name}</span><span class="rival-tag-goal"></span></div><div class="rival-hp-track"><div class="rival-hp-fill"></div></div>`;
+      el.innerHTML = `${profile.name}`;
       $('rival-tags-layer').appendChild(el);
-      this.tagEl = el; this.tagHp = el.querySelector('.rival-hp-fill'); this.tagGoal = el.querySelector('.rival-tag-goal');
+      this.tagEl = el;
     }
     this.brain = null;
     this.reset();
@@ -138,13 +138,12 @@ class Racer {
       if (this.isPlayer && !this.finished) {
         const kb = (INPUT.left ? 1 : 0) - (INPUT.right ? 1 : 0);
         steerIn = Math.abs(INPUT.steerAxis) > 0.08 ? INPUT.steerAxis : (kb || INPUT.touchSteer);
-        brake = Math.max(INPUT.down || INPUT.space ? 1 : 0, INPUT.brakeAxis);
-        const wasDrifting = this.drifting;
-        this.updateDrift(brake, steerIn);
-        // the slide keeps some power on by itself, so one thumb can go from gas to brake
-        const autoGas = autoGasOn() && (!brake || this.drifting);
-        throttle = Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGas ? 1 : 0, this.drifting && brake ? 0.6 : 0);
-        if (INPUT.boost && (throttle === 0 || (brake && !this.drifting && !wasDrifting) || this.turbo <= 3)) INPUT.boost = false;
+        brake = Math.max(INPUT.down ? 1 : 0, INPUT.brakeAxis);
+        this.updateDrift(INPUT.handbrake, steerIn);
+        handbrake = INPUT.handbrake && !this.drifting; // in a slide the drift model replaces the locked rear axle
+        // the slide keeps some power on by itself, so one thumb can go from gas to handbrake
+        throttle = handbrake ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
+        if (INPUT.boost && (throttle === 0 || brake || this.turbo <= 3)) INPUT.boost = false;
         wantTurbo = INPUT.turbo || INPUT.boost;
       } else if (this.brain) {
         const c = this.brain.drive(dt);
@@ -171,15 +170,16 @@ class Racer {
     return steerIn;
   }
 
-  updateDrift(brake, steerIn) {
+  updateDrift(pulled, steerIn) {
+    this.driftHeld = pulled;
     const v = this.forwardSpeed, side = Math.sign(steerIn);
     if (!this.drifting) {
-      if (brake > 0.3 && Math.abs(steerIn) > 0.25 && v > DRIFT.minSpeed && this.onGround) { this.drifting = true; this.driftDir = side; }
+      if (pulled && Math.abs(steerIn) > 0.25 && v > DRIFT.minSpeed && this.onGround) { this.drifting = true; this.driftDir = side; }
       return;
     }
-    // flick to the other side with the brake still on: swing the slide over
-    if (brake > 0.3 && Math.abs(steerIn) > 0.5 && side !== this.driftDir) this.driftDir = side;
-    const held = brake > 0.3 || (Math.abs(steerIn) > 0.2 && side === this.driftDir);
+    // flick to the other side with the handbrake still on: swing the slide over
+    if (pulled && Math.abs(steerIn) > 0.5 && side !== this.driftDir) this.driftDir = side;
+    const held = pulled || (Math.abs(steerIn) > 0.2 && side === this.driftDir);
     if (!held || this.speed < DRIFT.keepSpeed || v < 2) this.drifting = false;
   }
   // points grow with angle, speed and length of the slide; a crash loses what is not banked yet
@@ -222,7 +222,7 @@ class Racer {
       if (this.brake > 0 && vF < 0.8) engineA = -this.brake * (vF > -12 ? 8 : 0); // reverse
     }
     const driveForce = engineA * m;
-    const brakeForce = (this.brake > 0 && vF > 0.8) ? this.brake * lerp(10.5, DRIFT.brakeDecel, this.drifting ? this.driftK : 0) * m : 0;
+    const brakeForce = vF <= 0.8 ? 0 : this.drifting ? m * (this.driftHeld ? DRIFT.holdDecel : 0) + m * this.brake * DRIFT.brakeDecel : this.brake * 10.5 * m;
     // engine braking when coasting (driven wheels), helps lift-off rotation
     const engBrake = (this.alive && this.throttle === 0 && this.brake === 0 && Math.abs(vF) > 1) ? 1.3 * m * Math.min(1, Math.abs(vF) / 8) : 0;
     const pro = !arcade;
@@ -334,7 +334,7 @@ class Racer {
       if (this.driftK > 0) {
         // steer the slide angle: into the corner = deeper, neutral = shallower, opposite = straighten up
         const into = steerIn * this.driftDir;
-        const depth = (this.brake > 0 ? DRIFT.angle : DRIFT.coastAngle) * (pro ? 1.2 : 1) * (this.drifting ? 0.65 + 0.35 * clamp(into, -1, 1) : 0);
+        const depth = (this.driftHeld ? DRIFT.angle : DRIFT.coastAngle) * (pro ? 1.2 : 1) * (this.drifting ? 0.65 + 0.35 * clamp(into, -1, 1) : 0);
         const slide = Math.atan2(this.vel.dot(S), Math.max(2, Math.abs(vF)));
         const want = clamp(this.pathRate + (slide + this.driftDir * depth) * (pro ? 3.2 : 4.2), -2.8, 2.8);
         _torque.addScaledVector(U, (want - yawRate) * this.Ilocal.y * 9 * this.driftK);

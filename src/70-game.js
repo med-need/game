@@ -389,8 +389,7 @@ function updatePopupsAndTags(dt) {
     _proj.copy(r.model.root.position); _proj.y += 2.4; _proj.project(camera);
     if (_proj.z > 1 || Math.abs(_proj.x) > 1.05 || Math.abs(_proj.y) > 1.05) { r.tagEl.style.display = 'none'; continue; }
     r.tagEl.style.display = 'flex';
-    r.tagEl.style.transform = `translate3d(${((_proj.x * 0.5 + 0.5) * w - 40) | 0}px,${((-_proj.y * 0.5 + 0.5) * h - 30) | 0}px,0)`;
-    if (STATE.frame % 6 === 0) { r.tagHp.style.width = `${Math.max(0, r.hp)}%`; r.tagHp.style.background = zoneColor(r.hp); r.tagGoal.textContent = r.brain ? GOAL_ICON[r.brain.goal] || '' : ''; }
+    r.tagEl.style.transform = `translate3d(${((_proj.x * 0.5 + 0.5) * w - 40) | 0}px,${((-_proj.y * 0.5 + 0.5) * h - 12) | 0}px,0)`;
   }
   for (let i = dmgPopups.length - 1; i >= 0; i--) {
     const p = dmgPopups[i]; p.life += dt;
@@ -501,7 +500,7 @@ function startRace() {
   Object.assign(STATE, { phase: 'countdown', countdown: 3.4, elapsed: 0, shake: 0, leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0, accumulator: 0 });
   hudCache = {};
   $('countdown').style.display = 'flex'; lastBeep = 4;
-  if ((SETTINGS.driveHints || 0) < 3) { SETTINGS.driveHints = (SETTINGS.driveHints || 0) + 1; saveSettings(); showToast('Гальмо в повороті пускає в занос, газ двічі вмикає турбо', '', 3400); }
+  if ((SETTINGS.driveHints || 0) < 3) { SETTINGS.driveHints = (SETTINGS.driveHints || 0) + 1; saveSettings(); showToast('Ручник у повороті пускає в занос, газ двічі вмикає турбо', '', 3400); }
 }
 let lastBeep = 4;
 function updateCountdown(dt) {
@@ -554,7 +553,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'KeyS' || k === 'ArrowDown') INPUT.down = true;
   if (k === 'KeyA' || k === 'ArrowLeft') INPUT.left = true;
   if (k === 'KeyD' || k === 'ArrowRight') INPUT.right = true;
-  if (k === 'Space') { INPUT.space = true; e.preventDefault(); }
+  if (k === 'Space') { INPUT.handbrake = true; e.preventDefault(); }
   if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = true;
   if (e.repeat) return;
   if (k === 'KeyW' || k === 'ArrowUp') gasPressed();
@@ -570,10 +569,10 @@ window.addEventListener('keyup', (e) => {
   if (k === 'KeyS' || k === 'ArrowDown') INPUT.down = false;
   if (k === 'KeyA' || k === 'ArrowLeft') INPUT.left = false;
   if (k === 'KeyD' || k === 'ArrowRight') INPUT.right = false;
-  if (k === 'Space') INPUT.space = false;
+  if (k === 'Space') INPUT.handbrake = false;
   if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = false;
 });
-window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'space', 'turbo', 'boost']) INPUT[k] = false; releaseTouch(); if (STATE.phase === 'racing') togglePause(); });
+window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'handbrake', 'turbo', 'boost']) INPUT[k] = false; releaseTouch(); if (STATE.phase === 'racing') togglePause(); });
 let padPrev = {};
 function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -583,7 +582,7 @@ function pollGamepad() {
   const bt = (i) => gp.buttons[i] ? gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0) : 0;
   INPUT.throttleAxis = bt(7); INPUT.brakeAxis = bt(6);
   const press = (i) => { const p = gp.buttons[i] && gp.buttons[i].pressed; const was = padPrev[i]; padPrev[i] = p; return p && !was; };
-  if (bt(0) > 0.5) INPUT.brakeAxis = 1;
+  if (bt(0) > 0.5) INPUT.handbrake = true; else if (padPrev.hb) INPUT.handbrake = false; padPrev.hb = bt(0) > 0.5;
   INPUT.turbo = bt(2) > 0.5 || bt(1) > 0.5 || (INPUT.turbo && !padPrev.tb); padPrev.tb = bt(2) > 0.5 || bt(1) > 0.5;
   if (press(9)) { if (STATE.phase === 'menu' || STATE.phase === 'finished') startRace(); else togglePause(); }
   if (press(3)) cycleCamera();

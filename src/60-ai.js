@@ -34,7 +34,6 @@ const RL = { off: new Float32Array(TRACK_SAMPLES), curv: new Float32Array(TRACK_
   }
 })();
 
-const GOAL_ICON = { race: '🏁', attack: '⚔️', survive: '🔧', chip: '🪙', ramp: '🚀', defend: '🛡', recover: '↩', roam: '👀', storm: '🌪', bonus: '✨' };
 const _aiv = new THREE.Vector3();
 
 class BotBrain {
