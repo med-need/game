@@ -1,6 +1,6 @@
 {
   "name": "zymove-rali-3d",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Зимове Ралі 3D — single-file browser game",
   "scripts": { "build": "bash tools/build.sh" },

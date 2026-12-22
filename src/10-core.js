@@ -71,7 +71,7 @@ const DIFFICULTY = {
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
   carClass: 1, color: 0, difficulty: 'normal', laps: 3, tod: 'day', assist: 'arcade',
-  quality: 'auto', camera: 0, sound: true, mode: 'race'
+  quality: 'auto', camera: 0, sound: true, mode: 'race', steering: 'buttons'
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // 'race' | 'arena'
 function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(SETTINGS)); } catch (e) {} }
@@ -89,7 +89,7 @@ const STATE = {
   leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0
 };
 
-const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0 };
+const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
 
 // -------------------- MATH UTILS --------------------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

@@ -134,7 +134,7 @@ class Racer {
     if (canDrive && this.alive) {
       if (this.isPlayer && !this.finished) {
         const kb = (INPUT.left ? 1 : 0) - (INPUT.right ? 1 : 0);
-        steerIn = Math.abs(INPUT.steerAxis) > 0.08 ? INPUT.steerAxis : kb;
+        steerIn = Math.abs(INPUT.steerAxis) > 0.08 ? INPUT.steerAxis : (kb || INPUT.touchSteer);
         throttle = Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, (CONFIG.isTouch && !INPUT.down) ? 1 : 0);
         brake = Math.max(INPUT.down ? 1 : 0, INPUT.brakeAxis);
         handbrake = INPUT.handbrake; wantTurbo = INPUT.turbo;
@@ -687,7 +687,7 @@ class Racer {
       if (attacker.isPlayer) { showToast(`💥 KO! +${PTS.ko} ОЧОК • +20 HP`, 'gold'); STATE.slowmo = 0.9; }
       addKillfeed(`💥 ${attacker.profile.name} знищив ${this.profile.name}! (+${PTS.ko})`, '');
     } else addKillfeed(`🔥 ${this.profile.name} вибув!`, '');
-    if (this.isPlayer) { $('spectate-bar').style.display = 'flex'; $('touch-controls').style.display = 'none'; STATE.slowmo = 1.2; }
+    if (this.isPlayer) { $('spectate-bar').style.display = 'flex'; showTouchControls(false); STATE.slowmo = 1.2; }
     const aliveList = allRacers.filter(r => r.alive);
     if (MODE === 'arena' && STATE.phase === 'racing') { // placement by order of elimination
       this.finishRank = aliveList.length + 1; this.ptsFinish += FINISH_POINTS[Math.min(5, aliveList.length)];

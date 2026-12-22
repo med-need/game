@@ -333,7 +333,8 @@ function updateHUD() {
   setText(el['hud-points'], 'pts', String(player.totalPoints));
   const hp = Math.ceil(player.hp);
   setText(el['hud-hp'], 'hp', `HP ${hp}%`); el['hud-hp'].style.color = zoneColor(hp);
-  el['turbo-bar-fill'].style.width = `${Math.round(player.turbo)}%`;
+  const turbo = Math.round(player.turbo);
+  if (hudCache.turbo !== turbo) { hudCache.turbo = turbo; el['turbo-bar-fill'].style.width = `${turbo}%`; $('tc-turbo').style.setProperty('--charge', `${turbo}%`); }
   const kmh = Math.round(player.speed * 3.6);
   setText(el['speed-value'], 'spd', String(kmh));
   el['rpm-arc'].setAttribute('stroke-dasharray', `${Math.min(292, Math.round(kmh / 180 * 292))} 390`);
@@ -405,18 +406,21 @@ function addKillfeed(text, cls) {
   setTimeout(() => d.remove(), 5500);
 }
 let toastTimer = null;
-function showToast(msg, cls) {
+function showToast(msg, cls, ms) {
   const t = $('hud-toast'); t.textContent = msg; t.className = 'show ' + (cls || '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms || 1800);
 }
 
 // =====================================================================
 //  MENU
 // =====================================================================
+const statBars = (c) => Object.entries(c.stats).map(([k, v]) => `<div class="sbar"><span>${k}</span><i style="--v:${v}%"></i></div>`).join('');
+function applySteeringMode() { $('touch-controls').classList.toggle('stick-mode', SETTINGS.steering === 'stick'); }
+function selectCar(i) { SETTINGS.carClass = i; saveSettings(); syncMenu(); rebuildPlayer(); }
 function buildMenu() {
   const cc = $('car-cards');
-  cc.innerHTML = CAR_CLASSES.map((c, i) => `<button class="car-card" data-i="${i}"><b>${c.name}</b><small>${c.desc}</small>${Object.entries(c.stats).map(([k, v]) => `<div class="sbar"><span>${k}</span><i style="--v:${v}%"></i></div>`).join('')}</button>`).join('');
-  cc.querySelectorAll('.car-card').forEach(b => b.addEventListener('click', () => { SETTINGS.carClass = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
+  cc.innerHTML = CAR_CLASSES.map((c, i) => `<button class="car-card" data-i="${i}"><b>${c.name}</b><small>${c.desc}</small>${statBars(c)}</button>`).join('');
+  cc.querySelectorAll('.car-card').forEach(b => b.addEventListener('click', () => selectCar(+b.dataset.i)));
   const sw = $('swatches');
   sw.innerHTML = PLAYER_COLORS.map((c, i) => `<button class="sw" data-i="${i}" style="background:linear-gradient(135deg,#${new THREE.Color(c.p).getHexString()} 55%,#${new THREE.Color(c.a).getHexString()} 55%)"></button>`).join('');
   sw.querySelectorAll('.sw').forEach(b => b.addEventListener('click', () => { SETTINGS.color = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
@@ -424,11 +428,12 @@ function buildMenu() {
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.opt;
     seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-      let v = b.dataset.v; if (key === 'laps' || key === 'camera') v = +v;
+      let v = b.dataset.v; if (key === 'laps' || key === 'camera') v = +v; if (key === 'sound') { if (SETTINGS.sound !== (v === 'true')) toggleSound(); return; }
       SETTINGS[key] = v; saveSettings(); syncMenu();
       if (key === 'tod') applyTimeOfDay(v);
       if (key === 'quality') { CONFIG.autoLevel = 0; applyQualitySettings(); setNightProps(currentTod.night); }
       if (key === 'camera') setCamera(v);
+      if (key === 'steering') applySteeringMode();
     }));
   });
   syncMenu();
@@ -437,7 +442,12 @@ function syncMenu() {
   document.querySelectorAll('.car-card').forEach(b => b.classList.toggle('on', +b.dataset.i === SETTINGS.carClass));
   document.querySelectorAll('.sw').forEach(b => b.classList.toggle('on', +b.dataset.i === SETTINGS.color));
   document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(SETTINGS[seg.dataset.opt]) === b.dataset.v)));
-  $('btn-sound').textContent = SETTINGS.sound ? '🔊' : '🔇';
+  $('btn-sound').textContent = $('btn-menu-sound').textContent = SETTINGS.sound ? '🔊' : '🔇';
+  const car = CAR_CLASSES[SETTINGS.carClass];
+  $('car-info').innerHTML = `<p>${car.desc}</p><div class="car-stats">${statBars(car)}</div>`;
+  const label = (key) => document.querySelector(`#setup-sheet .seg[data-opt="${key}"] .on`).textContent.toLowerCase();
+  const length = MODE === 'arena' ? `${SETTINGS.laps} хв` : `${SETTINGS.laps} ${SETTINGS.laps < 5 ? 'кола' : 'кіл'}`;
+  $('setup-summary').textContent = `${label('difficulty')}, ${length}, ${label('tod')}`;
   document.querySelectorAll('.mode[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === MODE));
   $('laps-label').textContent = MODE === 'arena' ? 'Раунд, хв' : 'Кола';
   $('btn-start-game').textContent = MODE === 'arena' ? '⚔️ НА АРЕНУ!' : '🏁 СТАРТ ЗАЇЗДУ';
@@ -447,7 +457,7 @@ function setMode(m) {
   MODE = m === 'arena' ? 'arena' : 'race'; SETTINGS.mode = MODE; saveSettings();
   applyWorldVisibility(); clearPickups(); buildMinimapBase();
   const lbl = (id) => el[id].previousElementSibling;
-  lbl('hud-lap').textContent = MODE === 'arena' ? 'ЗАЛИШИЛОСЬ' : 'КОЛО';
+  lbl('hud-lap').textContent = MODE === 'arena' ? 'ТАЙМЕР' : 'КОЛО';
   lbl('hud-pos').textContent = MODE === 'arena' ? 'МІСЦЕ' : 'ПОЗИЦІЯ';
   el['hud-laptime'].previousSibling.textContent = MODE === 'arena' ? 'БУРЯ ' : 'КОЛО ';
   el['hud-best'].previousSibling.textContent = MODE === 'arena' ? 'KO ' : 'КРАЩЕ ';
@@ -459,9 +469,9 @@ function setMode(m) {
   syncMenu();
 }
 function showMenu() {
-  STATE.phase = 'menu';
+  STATE.phase = 'menu'; openSetup(false);
   $('menu').style.display = 'flex'; $('hud').style.display = 'none'; $('finish-modal').style.display = 'none'; $('pause-modal').style.display = 'none';
-  $('touch-controls').style.display = 'none';
+  showTouchControls(false);
   clearRaceVisuals();
   for (const r of allRacers) r.reset();
   syncMenu();
@@ -480,7 +490,7 @@ function startRace() {
   clearRaceVisuals(); initPickups();
   ['menu', 'finish-modal', 'pause-modal', 'spectate-bar'].forEach(id => $(id).style.display = 'none');
   $('hud').style.display = 'block';
-  $('touch-controls').style.display = CONFIG.isTouch ? 'block' : 'none';
+  showTouchControls(true);
   for (const r of allRacers) {
     if (r.isPlayer) r.brain = null; else r.brain = MODE === 'arena' ? new ArenaBrain(r, r.profile) : new BotBrain(r, r.profile);
     r.reset(); r.setLights(currentTod.night);
@@ -489,6 +499,7 @@ function startRace() {
   Object.assign(STATE, { phase: 'countdown', countdown: 3.4, elapsed: 0, shake: 0, leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0, accumulator: 0 });
   hudCache = {};
   $('countdown').style.display = 'flex'; lastBeep = 4;
+  if (CONFIG.isTouch && (SETTINGS.gasHints || 0) < 3) { SETTINGS.gasHints = (SETTINGS.gasHints || 0) + 1; saveSettings(); showToast('Газ натискається сам, вам лишається кермо', '', 3000); }
 }
 let lastBeep = 4;
 function updateCountdown(dt) {
@@ -505,7 +516,7 @@ function updateCountdown(dt) {
 function endRace(reason) {
   if (STATE.phase === 'finished') return;
   STATE.phase = 'finished';
-  $('spectate-bar').style.display = 'none'; $('touch-controls').style.display = 'none';
+  $('spectate-bar').style.display = 'none'; showTouchControls(false);
   // remaining alive racers get finish points by current order (arena: by health left)
   allRacers.filter(r => r.alive && !r.finished).sort((a, b) => MODE === 'arena' ? b.hp - a.hp : b.totalProgress - a.totalProgress).forEach(r => {
     STATE.finishCounter++; r.finishRank = STATE.finishCounter; r.ptsFinish += FINISH_POINTS[Math.min(5, STATE.finishCounter - 1)]; r.ptsSurvival += PTS.survive; r.finished = true;
@@ -520,12 +531,12 @@ function endRace(reason) {
   $('finish-badge').style.background = won ? 'var(--gold)' : 'var(--ice)';
   $('finish-title').textContent = won ? 'ПЕРЕМОГА ЗА ОЧКАМИ! 🏆' : `${sorted.indexOf(player) + 1}-Е МІСЦЕ ЗА ОЧКАМИ`;
   $('finish-reason').textContent = reason;
-  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><span style="color:${r.profile.hex}">●</span> ${r.alive ? '' : '🔥 '}${r.profile.name}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsSurvival}</td><td>${MODE === 'arena' ? fmtTime(r.surviveTime) : fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
+  $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td class="pilot"><span style="color:${r.profile.hex}">●</span> ${r.alive ? '' : '🔥 '}${r.profile.name}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsSurvival}</td><td class="col-lap">${MODE === 'arena' ? fmtTime(r.surviveTime) : fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
   setTimeout(() => { if (STATE.phase === 'finished') $('finish-modal').style.display = 'flex'; }, 1400);
   try { const best = +localStorage.getItem('zr3d2-best') || 0; if (player.totalPoints > best) localStorage.setItem('zr3d2-best', String(player.totalPoints)); } catch (e) {}
 }
 function togglePause() {
-  if (STATE.phase === 'racing' || STATE.phase === 'countdown') { STATE.prevPhase = STATE.phase; STATE.phase = 'paused'; $('pause-modal').style.display = 'flex'; syncMenu(); }
+  if (STATE.phase === 'racing' || STATE.phase === 'countdown') { STATE.prevPhase = STATE.phase; STATE.phase = 'paused'; releaseTouch(); $('pause-modal').style.display = 'flex'; syncMenu(); }
   else if (STATE.phase === 'paused') { STATE.phase = STATE.prevPhase; $('pause-modal').style.display = 'none'; lastTime = performance.now(); }
 }
 function setCamera(i) { SETTINGS.camera = i; saveSettings(); const p = CAMERA_PRESETS[i]; $('camera-label').textContent = p.name; camera.fov = p.fov; camera.updateProjectionMatrix(); }
@@ -559,16 +570,7 @@ window.addEventListener('keyup', (e) => {
   if (k === 'Space') INPUT.handbrake = false;
   if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = false;
 });
-window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'handbrake', 'turbo']) INPUT[k] = false; if (STATE.phase === 'racing') togglePause(); });
-function bindTouch(id, key) {
-  const b = $(id);
-  const set = (v, e) => { if (e) e.preventDefault(); INPUT[key] = v; b.classList.toggle('pressed', v); };
-  b.addEventListener('touchstart', e => set(true, e), { passive: false });
-  b.addEventListener('touchend', e => set(false, e), { passive: false });
-  b.addEventListener('touchcancel', e => set(false, e), { passive: false });
-  b.addEventListener('mousedown', e => set(true, e)); b.addEventListener('mouseup', e => set(false, e)); b.addEventListener('mouseleave', () => set(false));
-}
-bindTouch('tc-left', 'left'); bindTouch('tc-right', 'right'); bindTouch('tc-brake', 'down'); bindTouch('tc-drift', 'handbrake'); bindTouch('tc-turbo', 'turbo');
+window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'handbrake', 'turbo']) INPUT[k] = false; releaseTouch(); if (STATE.phase === 'racing') togglePause(); });
 let padPrev = {};
 function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -589,6 +591,7 @@ $('btn-spec-rematch').addEventListener('click', startRace);
 $('btn-spec-results').addEventListener('click', () => endRace('Ваш автомобіль знищено під час заїзду.'));
 $('btn-camera').addEventListener('click', cycleCamera);
 $('btn-sound').addEventListener('click', toggleSound);
+$('btn-menu-sound').addEventListener('click', toggleSound);
 $('btn-pause').addEventListener('click', togglePause);
 $('btn-resume').addEventListener('click', togglePause);
 $('btn-restart').addEventListener('click', startRace);
@@ -609,6 +612,9 @@ function updateCamera(dt) {
   const fc = focusCar(); const fp = fc.model.root.position;
   if (STATE.phase === 'menu') {
     STATE.orbitAngle += dt * 0.16;
+    if (isCompact()) { frameCarInStage(fp, STATE.orbitAngle); _camLook.set(fp.x, fp.y + 0.4, fp.z); camera.lookAt(_camLook); }
+    else {
+    if (camera.view) camera.clearViewOffset();
     const wide = window.innerWidth > 820;
     const ox = fp.x + Math.cos(STATE.orbitAngle) * 12.5, oz = fp.z + Math.sin(STATE.orbitAngle) * 12.5;
     camera.position.set(ox, fp.y + 5.2, oz);
@@ -617,8 +623,11 @@ function updateCamera(dt) {
       const rx = Math.cos(STATE.orbitAngle + Math.PI / 2), rz = Math.sin(STATE.orbitAngle + Math.PI / 2);
       _camLook.x += rx * 3.4; _camLook.z += rz * 3.4;
     }
-    camera.lookAt(_camLook); camInit = false;
+    camera.lookAt(_camLook);
+    }
+    camInit = false;
   } else {
+    if (camera.view) camera.clearViewOffset();
     const p = CAMERA_PRESETS[SETTINGS.camera];
     if (p.mode === 'iso') {
       const sz = fc.speed * p.speedZoom;
@@ -646,7 +655,9 @@ function updateCamera(dt) {
     }
     camera.position.set(_camPos.x + sx, _camPos.y + sy, _camPos.z + sz2);
     camera.lookAt(_camTarget);
-    const targetFov = p.fov + (fc.turboActive ? 6 : 0) + fc.speed * (p.mode === 'chase' ? 0.18 : 0.04);
+    // portrait phones see a narrow slice of the road: widen it; short landscape screens: move closer
+    const fovFit = camera.aspect < 0.8 ? 9 : window.innerHeight < 520 ? -7 : 0;
+    const targetFov = p.fov + fovFit + (fc.turboActive ? 6 : 0) + fc.speed * (p.mode === 'chase' ? 0.18 : 0.04);
     if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-3 * dt)); camera.updateProjectionMatrix(); }
   }
   // texel-snapped shadow frustum around the focus
@@ -727,7 +738,7 @@ function animateBody(now) {
     flushSkids();
     updatePickups(simActive && STATE.phase !== 'countdown' ? frameDt : 0);
     fxAdd.update(frameDt); fxAlpha.update(frameDt); updateShockwaves(frameDt);
-    if (simActive) { updateHUD(); updatePopupsAndTags(frameDt); }
+    if (simActive) { updateHUD(); updatePopupsAndTags(frameDt); updateRecoverButton(frameDt); }
     snowMatFall.uniforms.time.value += frameDt;
     if (MODE === 'arena' && stormMat) {
       stormMat.uniforms.time.value += frameDt; stormMat.uniforms.night.value = currentTod.night ? 1 : 0;
@@ -764,7 +775,7 @@ async function boot() {
     buildRacers();
     applyTimeOfDay(SETTINGS.tod);
     setCamera(SETTINGS.camera);
-    buildMenu();
+    buildMenu(); applySteeringMode();
     setMode(MODE);
     bootProgress(0.9, 'Прогрів шейдерів…'); await tick();
     renderer.compile(scene, camera);
