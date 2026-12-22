@@ -1,8 +1,13 @@
 // =====================================================================
 //  AI: racing line + speed profile + utility brain + lane-scoring avoidance
 // =====================================================================
-const RL = { off: new Float32Array(TRACK_SAMPLES), curv: new Float32Array(TRACK_SAMPLES), vmax: new Float32Array(TRACK_SAMPLES) };
-(function computeRacingLine() {
+let RL = null; // racing line of the current track
+function useRacingLine() { RL = TRACK.line || (TRACK.line = computeRacingLine()); }
+// grip the bots count on, and what a metre of lane on each surface costs them
+const botGrip = (id) => Math.pow(surfaceGrip(id, 24) / SURF[SNOW].mu, 0.75);
+const LANE_COST = SURF.map((s, id) => clamp((1 - botGrip(id)) * 3 + s.roll * 0.45 + s.plough * 12, -0.5, 4));
+function computeRacingLine() {
+  const RL = { off: new Float32Array(TRACK_SAMPLES), curv: new Float32Array(TRACK_SAMPLES), vmax: new Float32Array(TRACK_SAMPLES) };
   const N = TRACK_SAMPLES, lim = HALF_ROAD - 2.8, off = RL.off;
   const px = new Float32Array(N), pz = new Float32Array(N);
   const upd = () => { for (let i = 0; i < N; i++) { px[i] = trackPoints[i].x + trackRights[i].x * off[i]; pz[i] = trackPoints[i].z + trackRights[i].z * off[i]; } };
@@ -18,21 +23,23 @@ const RL = { off: new Float32Array(TRACK_SAMPLES), curv: new Float32Array(TRACK_
   // light smoothing
   for (let k = 0; k < 6; k++) { const c = Float32Array.from(off); for (let i = 0; i < N; i++) off[i] = (c[idxWrap(i - 1)] + c[i] * 2 + c[idxWrap(i + 1)]) / 4; }
   upd();
-  const aLat = 11.0, aBrake = 10.0;
+  const aLat = 11.0, aBrake = 10.0, grip = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const a = idxWrap(i - 5), b = idxWrap(i + 5);
     const ax = px[a] - px[i], az = pz[a] - pz[i], bx = px[b] - px[i], bz = pz[b] - pz[i];
     const cross = Math.abs(ax * bz - az * bx), la = Math.hypot(ax, az), lb = Math.hypot(bx, bz), lc = Math.hypot(px[b] - px[a], pz[b] - pz[a]);
     const k = 2 * cross / Math.max(1e-6, la * lb * lc);
     RL.curv[i] = k;
-    const ice = iceAt(i, off[i]) ? 0.55 : 1;
-    RL.vmax[i] = Math.min(58, Math.sqrt(aLat * ice / Math.max(k, 1e-4)));
+    grip[i] = botGrip(roadSurface(i, off[i]));
+    RL.vmax[i] = Math.min(58, Math.sqrt(aLat * grip[i] / Math.max(k, 1e-4)));
   }
   for (let pass = 0; pass < 2; pass++) for (let i = N - 1; i >= 0; i--) {
     const nx = RL.vmax[idxWrap(i + 1)];
-    RL.vmax[i] = Math.min(RL.vmax[i], Math.sqrt(nx * nx + 2 * aBrake * SAMPLE_LEN));
+    RL.vmax[i] = Math.min(RL.vmax[i], Math.sqrt(nx * nx + 2 * aBrake * Math.min(1.1, grip[i]) * SAMPLE_LEN));
   }
-})();
+  return RL;
+}
+useRacingLine();
 
 const _aiv = new THREE.Vector3();
 
@@ -136,10 +143,8 @@ class BotBrain {
         const margin = r.wid * 0.5 + car.halfW + 1.2;
         if (Math.abs(L - r.lat) < margin) c += 220 * (1 - Math.max(0, ds) / 60);
       }
-      if (P.skill > 0.93) for (const ip of ICE_PATCHES) {
-        const ds = this.dsTo(ip.ic); if (ds < -ip.ri * SAMPLE_LEN || ds > 50) continue;
-        if (Math.abs(L - ip.lc) < ip.rl * 0.9) c += 4.5;
-      }
+      // prefer the lane with the better surface over the next 50 m
+      if (P.skill > 0.91) for (let m = 6; m <= 48; m += 7) c += LANE_COST[roadSurface(idxWrap(car.trackIdx + Math.round(m / SAMPLE_LEN)), L)] * 0.55;
       if (c < bestC) { bestC = c; bestL = L; }
     }
     this.chosenLane = bestL;

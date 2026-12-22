@@ -255,31 +255,66 @@ const scorchTex = createRadialTexture([[0, 'rgba(8,8,10,0.95)'], [0.55, 'rgba(25
 const glowTex = createRadialTexture([[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(255,255,255,0.5)'], [1, 'rgba(255,255,255,0)']]);
 
 // =====================================================================
-//  TRACK «КРИЖАНЕ КІЛЬЦЕ» (with elevation)
+//  TRACKS (with elevation). One is current; the variables below always describe it
 // =====================================================================
-const rawControlPoints = [
-  [0, 0.0, 0], [0, 0.6, -82], [26, 2.6, -142], [88, 5.0, -152], [142, 6.0, -110], [146, 4.2, -30],
-  [110, 2.2, 22], [144, 1.2, 88], [114, 2.6, 148], [44, 2.0, 156], [0, 0.4, 106]
-].map(p => new THREE.Vector3(p[0], p[1], p[2]));
-const trackCurve = new THREE.CatmullRomCurve3(rawControlPoints, true, 'catmullrom', 0.48);
-const TRACK_LENGTH = trackCurve.getLength();
-const SAMPLE_LEN = TRACK_LENGTH / TRACK_SAMPLES;
-const trackPoints = [], trackTangents = [], trackRights = [];
-const trackCurvature = new Float32Array(TRACK_SAMPLES);
-for (let i = 0; i < TRACK_SAMPLES; i++) {
-  const u = i / TRACK_SAMPLES;
-  const p = trackCurve.getPointAt(u), t = trackCurve.getTangentAt(u);
-  const th = new THREE.Vector3(t.x, 0, t.z).normalize();
-  trackPoints.push(p); trackTangents.push(th); trackRights.push(new THREE.Vector3(-th.z, 0, th.x));
-}
-// smooth the elevation near the start straight so the grid is level
-for (let i = 0; i < TRACK_SAMPLES; i++) {
-  const d = Math.min(i, TRACK_SAMPLES - i);
-  if (d < 24) trackPoints[i].y *= smoothstep(6, 24, d);
-}
-for (let i = 0; i < TRACK_SAMPLES; i++) trackCurvature[i] = trackTangents[i].angleTo(trackTangents[(i + 12) % TRACK_SAMPLES]);
 const idxWrap = (i) => ((i % TRACK_SAMPLES) + TRACK_SAMPLES) % TRACK_SAMPLES;
 const idxDelta = (from, to) => { let d = to - from; if (d > TRACK_SAMPLES / 2) d -= TRACK_SAMPLES; if (d < -TRACK_SAMPLES / 2) d += TRACK_SAMPLES; return d; };
+const TRACK_DEFS = {
+  // winter thaw: every stretch of the road is a different surface
+  thaw: {
+    name: 'Відлига', tension: 0.5, thaw: true,
+    path: [[-60, 0, 40], [-60, 1, -60], [-30, 4, -140], [40, 7, -172], [98, 9, -130], [84, 6, -60], [30, 4, -15], [52, 3, 45], [125, 6, 28], [185, 10, -30], [238, 7, 25], [205, 3, 100], [125, 1, 112], [60, 2, 165], [-20, 1, 172], [-62, 0, 115]],
+    // from / to: positions along the lap (0-480); band: metres across the road, minus is the left side; later entries lie on top
+    zones: [
+      { surf: ASPHALT, from: 446, to: 62 },
+      { surf: GRAVEL, from: 106, to: 142 },
+      { surf: ASPHALT, from: 142, to: 204 },
+      { surf: WATER, at: 163, lat: -5.5, rs: 13, rl: 3.6 }, { surf: WATER, at: 171, lat: 5.5, rs: 10, rl: 3.4 },
+      { surf: MUD, from: 204, to: 246 }, { surf: GRAVEL, from: 208, to: 242, band: [5.6, 13] },   // dry way round the outside
+      { surf: GRAVEL, from: 254, to: 290 },
+      { surf: ICE, from: 300, to: 346, band: [-6.6, 13] },                                         // snow is left on the outside
+      { surf: ASPHALT, from: 350, to: 394 },
+      { surf: WATER, at: 379, lat: 5, rs: 15, rl: 4 }, { surf: WATER, at: 387, lat: -6, rs: 9, rl: 3 },
+      { surf: MUD, from: 394, to: 428 }, { surf: GRAVEL, from: 397, to: 425, band: [-13, -6] },
+      { surf: GRAVEL, from: 428, to: 446 }
+    ],
+    signs: [[ASPHALT, 446], [SNOW, 62], [GRAVEL, 106], [ASPHALT, 142], [MUD, 204], [GRAVEL, 254], [ICE, 300], [ASPHALT, 350], [MUD, 394]],
+    ice: [],
+    ramps: [{ trackIdx: 32, lat: 0.0, len: 11.5, wid: 7.4, h: 2.4 }, { trackIdx: 148, lat: -2.5, len: 11.0, wid: 7.0, h: 2.2 }, { trackIdx: 362, lat: 2.0, len: 11.5, wid: 7.4, h: 2.4 }]
+  },
+  ring: {
+    name: 'Крижане Кільце', tension: 0.48,
+    path: [[0, 0.0, 0], [0, 0.6, -82], [26, 2.6, -142], [88, 5.0, -152], [142, 6.0, -110], [146, 4.2, -30], [110, 2.2, 22], [144, 1.2, 88], [114, 2.6, 148], [44, 2.0, 156], [0, 0.4, 106]],
+    // ice patches: index centre, lateral centre, radii
+    ice: [{ ic: 92, lc: -3.5, ri: 14, rl: 6.5 }, { ic: 228, lc: 4.0, ri: 12, rl: 6.0 }, { ic: 300, lc: -5.0, ri: 13, rl: 5.0 }, { ic: 432, lc: 3.0, ri: 12, rl: 6.5 }],
+    ramps: [{ trackIdx: 36, lat: 0.0, len: 11.5, wid: 7.4, h: 2.5 }, { trackIdx: 183, lat: 2.5, len: 11.5, wid: 7.4, h: 2.5 }, { trackIdx: 369, lat: -4.2, len: 11.0, wid: 7.0, h: 2.4 }]
+  }
+};
+function makeTrack(id) {
+  const def = TRACK_DEFS[id], curve = new THREE.CatmullRomCurve3(def.path.map(p => new THREE.Vector3(p[0], p[1], p[2])), true, 'catmullrom', def.tension);
+  const t = { id, name: def.name, thaw: !!def.thaw, length: curve.getLength(), points: [], tangents: [], rights: [], ice: def.ice, signs: (def.signs || []).map(([surf, at]) => ({ surf, at })), group: new THREE.Group(), built: false, line: null, map: null };
+  t.sampleLen = t.length / TRACK_SAMPLES;
+  for (let i = 0; i < TRACK_SAMPLES; i++) {
+    const p = curve.getPointAt(i / TRACK_SAMPLES), g = curve.getTangentAt(i / TRACK_SAMPLES), h = new THREE.Vector3(g.x, 0, g.z).normalize();
+    // the grid on the start straight is level
+    const d = Math.min(i, TRACK_SAMPLES - i); if (d < 24) p.y *= smoothstep(6, 24, d);
+    t.points.push(p); t.tangents.push(h); t.rights.push(new THREE.Vector3(-h.z, 0, h.x));
+  }
+  if (def.zones) t.map = buildSurfaceMap(t, def.zones);
+  t.ramps = def.ramps.map(sp => {
+    const p = t.points[sp.trackIdx], g = t.tangents[sp.trackIdx], r = t.rights[sp.trackIdx], yaw = Math.atan2(g.x, g.z);
+    return { ...sp, x: p.x + r.x * sp.lat, z: p.z + r.z * sp.lat, y: p.y, yaw, cos: Math.cos(yaw), sin: Math.sin(yaw) };
+  });
+  return t;
+}
+const TRACKS = {};
+let TRACK, TRACK_LENGTH, SAMPLE_LEN, trackPoints, trackTangents, trackRights, ICE_PATCHES, RAMPS;
+function useTrack(id) {
+  if (!TRACK_DEFS[id]) id = 'thaw';
+  const t = TRACK = TRACKS[id] || (TRACKS[id] = makeTrack(id));
+  TRACK_LENGTH = t.length; SAMPLE_LEN = t.sampleLen; trackPoints = t.points; trackTangents = t.tangents; trackRights = t.rights; ICE_PATCHES = t.ice; RAMPS = t.ramps;
+}
+useTrack(SETTINGS.track);
 
 const _tq = { idx: 0, t: 0, s: 0, lateral: 0, dist: 0, y: 0, px: 0, pz: 0, rx: 0, rz: 0, tx: 0, tz: 0 };
 function queryTrack(x, z, hintIdx, out) {
@@ -323,11 +358,7 @@ function bankProfile(a) { // a = metres beyond road edge
   return 0.6 + 1.0 * smoothstep(3.4, 9, a);
 }
 
-// ---------- Ice patches (index centre, lateral centre, radii) ----------
-const ICE_PATCHES = [
-  { ic: 92, lc: -3.5, ri: 14, rl: 6.5 }, { ic: 228, lc: 4.0, ri: 12, rl: 6.0 },
-  { ic: 300, lc: -5.0, ri: 13, rl: 5.0 }, { ic: 432, lc: 3.0, ri: 12, rl: 6.5 }
-];
+// ---------- Ice patches of «Крижане Кільце» ----------
 function iceAt(s, lat) {
   for (const p of ICE_PATCHES) {
     const di = idxDelta(p.ic, s) / p.ri, dl = (lat - p.lc) / p.rl;
@@ -337,15 +368,6 @@ function iceAt(s, lat) {
 }
 
 // ---------- Ramps (wedges with solid walls) ----------
-const RAMP_SPECS = [
-  { trackIdx: 36, lat: 0.0, len: 11.5, wid: 7.4, h: 2.5 },
-  { trackIdx: 183, lat: 2.5, len: 11.5, wid: 7.4, h: 2.5 },
-  { trackIdx: 369, lat: -4.2, len: 11.0, wid: 7.0, h: 2.4 }
-];
-const RAMPS = RAMP_SPECS.map(sp => {
-  const p = trackPoints[sp.trackIdx], t = trackTangents[sp.trackIdx], r = trackRights[sp.trackIdx];
-  return { ...sp, x: p.x + r.x * sp.lat, z: p.z + r.z * sp.lat, y: p.y, yaw: Math.atan2(t.x, t.z), cos: Math.cos(Math.atan2(t.x, t.z)), sin: Math.sin(Math.atan2(t.x, t.z)) };
-});
 function rampLocal(r, x, z) { // returns [lx (side), lz (forward)]
   const dx = x - r.x, dz = z - r.z;
   return [dx * r.cos - dz * r.sin, dx * r.sin + dz * r.cos];
@@ -362,7 +384,7 @@ function groundAt(x, z, hint, out) {
   let h = q.y; const a = q.dist - HALF_ROAD;
   o.surf = 0; o.rampIdx = -1; o.lateral = q.lateral; o.s = q.s; o.idx = q.idx;
   if (a > 0) { h += bankProfile(a); o.surf = 2; }
-  else if (iceAt(q.s, q.lateral)) o.surf = 1;
+  else o.surf = roadSurface(q.s, q.lateral);
   for (let i = 0; i < RAMPS.length; i++) {
     const r = RAMPS[i];
     if (Math.abs(x - r.x) > 9 || Math.abs(z - r.z) > 9) continue;
@@ -402,7 +424,9 @@ function buildTerrain() {
     const ti = terrainInfo(x, z);
     pos.setXYZ(i, x, ti.h, z);
     const shade = 0.94 + vnoise(x * 0.05, z * 0.05) * 0.06;
-    colors[i * 3] = shade * 0.97; colors[i * 3 + 1] = shade * 0.985; colors[i * 3 + 2] = shade;
+    // thaw: last year's grass shows through the snow
+    const g = TRACK.thaw ? smoothstep(0.5, 0.64, fbm(x * 0.03 + 40, z * 0.03, 3)) * 0.8 * smoothstep(420, 200, Math.hypot(x - cx, z - cz)) : 0;
+    colors[i * 3] = lerp(shade * 0.97, 0.36, g); colors[i * 3 + 1] = lerp(shade * 0.985, 0.31, g); colors[i * 3 + 2] = lerp(shade, 0.17, g);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
@@ -412,8 +436,8 @@ function buildTerrain() {
 }
 
 // generic ribbon following the track: lat offsets array & height fn
-function trackRibbon(i0, i1, lats, heightFn, uvFn, step = 1) {
-  const pos = [], uv = [], idx = []; const cols = lats.length;
+function trackRibbon(i0, i1, lats, heightFn, uvFn, step = 1, colorFn) {
+  const pos = [], uv = [], idx = [], col = [], tint = [1, 1, 1]; const cols = lats.length;
   let rows = 0;
   for (let k = i0; k <= i1; k += step) {
     const i = idxWrap(k), p = trackPoints[i], r = trackRights[i];
@@ -421,6 +445,7 @@ function trackRibbon(i0, i1, lats, heightFn, uvFn, step = 1) {
       const L = lats[c], x = p.x + r.x * L, z = p.z + r.z * L;
       pos.push(x, heightFn(p, L, x, z, k), z);
       const u = uvFn(k, c, L); uv.push(u[0], u[1]);
+      if (colorFn) { colorFn(i, L, tint); col.push(tint[0], tint[1], tint[2]); }
     }
     rows++;
   }
@@ -431,16 +456,21 @@ function trackRibbon(i0, i1, lats, heightFn, uvFn, step = 1) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (colorFn) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
 
-function buildTrack() {
+function buildSnowRoad() {
   // road surface
   const roadLats = []; for (let c = 0; c <= 6; c++) roadLats.push(-HALF_ROAD + c * ROAD_WIDTH / 6);
   const roadGeo = trackRibbon(0, TRACK_SAMPLES, roadLats, (p) => p.y + 0.02, (k, c) => [c / 6, k * SAMPLE_LEN / 22]);
   const roadMat = new THREE.MeshStandardMaterial({ map: ROAD_TEX.map, normalMap: ROAD_TEX.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughnessMap: ROAD_TEX.rough, roughness: 0.95, metalness: 0.0 });
   const road = new THREE.Mesh(roadGeo, roadMat); road.receiveShadow = true; scene.add(road);
+}
+
+function buildTrack() {
+  if (TRACK.map) buildSurfaceRoad(); else buildSnowRoad();
 
   // snow banks on both sides (physics bank + visual berm, meeting the terrain)
   const bankA = [0, 0.6, 1.4, 2.3, 3.4, 4.6, 6.2, 8.0, 10.5];
@@ -453,9 +483,10 @@ function buildTrack() {
     return h + 0.01;
   };
   const uvb = (k, c, L) => [L * 0.25, k * SAMPLE_LEN * 0.25];
+  const bankMat = TRACK.map ? snowMat.clone() : snowMat; if (TRACK.map) bankMat.vertexColors = true;
   for (const lats of [latsL, latsR]) {
-    const g = trackRibbon(0, TRACK_SAMPLES, lats, hfn, uvb);
-    const m = new THREE.Mesh(g, snowMat); m.receiveShadow = true; scene.add(m);
+    const g = trackRibbon(0, TRACK_SAMPLES, lats, hfn, uvb, 1, TRACK.map ? bankTint : null);
+    const m = new THREE.Mesh(g, bankMat); m.receiveShadow = true; scene.add(m);
   }
 
   // ice patches
@@ -494,7 +525,7 @@ function buildTrack() {
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#ff6b2c'; ctx.fillRect(0, 0, w, 10); ctx.fillRect(0, h - 10, w, 10);
     ctx.fillStyle = '#ffffff'; ctx.font = '900 54px "Roboto Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('КРИЖАНЕ КІЛЬЦЕ', w / 2, h / 2 + 3);
+    ctx.fillText(TRACK.name.toUpperCase(), w / 2, h / 2 + 3);
     ctx.fillStyle = '#7dd3fc'; ctx.font = '800 22px "Roboto Condensed", sans-serif'; ctx.fillText('★ ЗИМОВЕ РАЛІ 3D ★', 150, h / 2); ctx.fillText('★ ФІНІШ ★', w - 130, h / 2);
   });
   const bannerMat = new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.5, emissive: 0xffffff, emissiveMap: bannerTex, emissiveIntensity: 0.15 });
@@ -523,7 +554,7 @@ function buildBarriersAndPoles() {
   const bGeo = new THREE.BoxGeometry(0.7, 0.95, SAMPLE_LEN * 2 * 0.94);
   const bMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.0 });
   const im = new THREE.InstancedMesh(bGeo, bMat, blocks.length);
-  const o = new THREE.Object3D(), cRed = new THREE.Color(0xd9262b), cWhite = new THREE.Color(0xf4f6f8);
+  const o = new THREE.Object3D(), cRed = new THREE.Color(TRACK.thaw ? 0xf2a516 : 0xd9262b), cWhite = new THREE.Color(0xf4f6f8);
   blocks.forEach((b, i) => { o.position.set(b.x, b.y + 0.42, b.z); o.rotation.set(0, b.yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, b.c ? cRed : cWhite); });
   im.castShadow = true; im.receiveShadow = true; scene.add(im);
 
@@ -547,7 +578,7 @@ function buildLightTowers() {
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3550, roughness: 0.5, metalness: 0.6 });
   const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1d0, emissiveIntensity: 0.2 });
   NIGHT_EMISSIVES.push({ mat: headMat, day: 0.2, night: 6.0 });
-  const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  const poolMat = lightPoolMat || new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
   for (let i = 10; i < TRACK_SAMPLES; i += 34) {
     const side = (Math.floor(i / 34) % 2) ? 1 : -1;
     const p = trackPoints[i], r = trackRights[i];
@@ -588,8 +619,8 @@ function buildMountains() {
 }
 
 // Pine trees: one merged geometry with vertex colours, instanced
-let treeMesh = null;
-function makePineGeometry(variant) {
+const treeMesh = [];
+function makePineGeometry(variant, bare) {
   const parts = [];
   const add = (g, color) => { const c = new THREE.Color(color); const n = g.attributes.position.count; const arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(arr, 3)); parts.push(g.toNonIndexed ? g.toNonIndexed() : g); };
   const trunk = new THREE.CylinderGeometry(0.18, 0.32, 2.2, 6); trunk.translate(0, 1.1, 0); add(trunk, 0x4a3525);
@@ -597,6 +628,7 @@ function makePineGeometry(variant) {
   for (let i = 0; i < layers; i++) {
     const rr = (2.6 - i * 0.55) * (variant ? 0.85 : 1), hh = 2.6 - i * 0.2, y = 1.6 + i * 1.55;
     const cone = new THREE.ConeGeometry(rr, hh, 8); cone.translate(0, y + hh / 2, 0); add(cone, i % 2 ? 0x1f4a33 : 0x1a3f2c);
+    if (bare && i < layers - 1) continue; // in the thaw snow stays only on the tops
     const cap = new THREE.ConeGeometry(rr * 0.82, hh * 0.55, 8); cap.translate(0, y + hh * 0.72, 0); add(cap, 0xf1f6fb);
   }
   const merged = mergeGeoms(parts);
@@ -626,11 +658,10 @@ function buildTrees() {
   }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   const o = new THREE.Object3D();
-  treeMesh = [];
   [0, 1].forEach(v => {
-    const im = new THREE.InstancedMesh(makePineGeometry(v), mat, spots[v].length);
+    const im = new THREE.InstancedMesh(makePineGeometry(v, TRACK.thaw), mat, spots[v].length);
     spots[v].forEach((t, i) => { o.position.set(t.x, t.y - 0.2, t.z); o.rotation.set(0, t.rot, 0); o.scale.setScalar(t.s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
-    im.castShadow = true; im.receiveShadow = true; scene.add(im); treeMesh.push(im);
+    im.castShadow = QL.treeShadows; im.receiveShadow = true; scene.add(im); treeMesh.push(im);
   });
   // rocks
   const rocks = [];
@@ -639,7 +670,7 @@ function buildTrees() {
   rocks.forEach((k, i) => { o.position.set(k.x, k.y + k.s * 0.2, k.z); o.rotation.set(k.rot, k.rot * 0.7, 0); o.scale.set(k.s * 1.2, k.s * 0.6, k.s); o.updateMatrix(); rim.setMatrixAt(i, o.matrix); });
   rim.castShadow = true; rim.receiveShadow = true; scene.add(rim);
 }
-function setTreeShadows(on) { if (treeMesh) treeMesh.forEach(t => t.castShadow = on); }
+function setTreeShadows(on) { treeMesh.forEach(t => t.castShadow = on); }
 
 function buildGrandstand() {
   const i = 14, p = trackPoints[i], r = trackRights[i], t = trackTangents[i];
@@ -728,9 +759,11 @@ function setNightProps(night) {
   if (typeof allRacers !== 'undefined') for (const r of allRacers) r.setLights(night);
 }
 
-function buildWorld() {
-  buildMountains(); // shared backdrop
-  captureInto(raceGroup, () => {
+// scenery of the current track, built the first time the track is chosen
+function buildTrackWorld() {
+  if (TRACK.built) return;
+  TRACK.built = true;
+  captureInto(TRACK.group, () => {
     buildTerrain();
     buildTrack();
     buildBarriersAndPoles();
@@ -738,8 +771,15 @@ function buildWorld() {
     buildTrees();
     buildGrandstand();
     buildRampMeshes(RAMPS);
+    if (TRACK.map) buildSurfaceSigns();
   });
+  raceGroup.add(TRACK.group);
+}
+function buildWorld() {
+  buildMountains(); // shared backdrop
+  scene.add(raceGroup);
+  buildTrackWorld();
   captureInto(arenaGroup, buildArena);
   applyWorldVisibility();
 }
-function applyWorldVisibility() { raceGroup.visible = MODE === 'race'; arenaGroup.visible = MODE === 'arena'; }
+function applyWorldVisibility() { raceGroup.visible = MODE === 'race'; for (const id in TRACKS) TRACKS[id].group.visible = TRACKS[id] === TRACK; arenaGroup.visible = MODE === 'arena'; }
