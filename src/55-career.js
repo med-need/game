@@ -85,7 +85,7 @@ const styleName = (r) => STYLE_NAMES[r.style] || (r.f ? { 'мисливець': 
 // the five opponents of quick races
 const BOT_PROFILES = ['shtorm', 'vovk', 'skala', 'buran', 'hrizli'].map(id => rivalById[id]);
 const QUICK_ORDER = [...BOT_PROFILES, ...ROSTER.slice().reverse().filter(r => !BOT_PROFILES.includes(r))]; // big fields: the rest join from the top of the league
-const quickField = () => QUICK_ORDER.slice(0, MODE !== 'arena' && TRACK_DEFS[SETTINGS.track] && TRACK_DEFS[SETTINGS.track].grid ? SETTINGS.cars - 1 : 5);
+const quickField = () => QUICK_ORDER.slice(0, MODE === 'arena' ? ARENAS[SETTINGS.arena].rivals || 5 : TRACK_DEFS[SETTINGS.track] && TRACK_DEFS[SETTINGS.track].grid ? SETTINGS.cars - 1 : 5);
 
 // ---------- events ----------
 // goal: hp / drift / chips / ko at the end of the race, pole = first in qualifying. field: rivals, when not five. Cups are several races with the same opponents
@@ -97,7 +97,7 @@ const LEAGUES = [
 ];
 const race = (track, laps, tod) => ({ mode: 'race', track, laps, tod });
 const knockoutRound = (track, tod) => ({ mode: 'knockout', track, laps: 3, tod });
-const arenaRound = (min, tod, arena) => ({ mode: 'arena', arena: arena || 'snow', track: null, laps: min, tod });
+const arenaRound = (min, tod, arena, rule) => ({ mode: 'arena', arena: arena || 'snow', rule: rule || 'battle', track: null, laps: min, tod });
 const EVENTS = [
   { id: 'e1', lg: 0, name: 'Перший сніг', rounds: [race('ring', 2, 'day')], goal: { k: 'hp', v: 50 } },
   { id: 'e2', lg: 0, name: 'Весна прийшла рано', rounds: [race('thaw', 2, 'day')], goal: { k: 'drift', v: 120 } },
@@ -114,6 +114,7 @@ const EVENTS = [
   { id: 'e8', lg: 2, name: 'Кільце на витривалість', rounds: [race('ring', 5, 'sunset')], goal: { k: 'ko', v: 1 } },
   { id: 'e9', lg: 2, name: 'Остання хуртовина', rounds: [arenaRound(3, 'day')], goal: { k: 'ko', v: 2 } },
   { id: 'e16', lg: 2, name: 'Дванадцять на овалі', field: 11, rounds: [race('oval', 5, 'sunset')], goal: { k: 'pole' } },
+  { id: 'e20', lg: 2, name: 'Площа не ділиться', field: 7, rounds: [arenaRound(3, 'day', 'city')], goal: { k: 'ko', v: 2 } },
   { id: 'c3', lg: 2, name: 'Кубок країни', rounds: [race('spring', 3, 'day'), arenaRound(3, 'night'), race('thaw', 3, 'sunset')] },
   { id: 'e10', lg: 3, name: 'Нічна відлига', rounds: [race('thaw', 3, 'night')], goal: { k: 'hp', v: 60 } },
   { id: 'e11', lg: 3, name: 'Битва чемпіонів', rounds: [arenaRound(5, 'sunset')], goal: { k: 'ko', v: 3 } },
@@ -121,6 +122,7 @@ const EVENTS = [
   { id: 'e14', lg: 3, name: 'Прощавай, зимо', rounds: [race('spring', 5, 'sunset')], goal: { k: 'hp', v: 50 } },
   { id: 'e17', lg: 3, name: 'Лишиться один', field: 15, rounds: [knockoutRound('oval', 'night')], goal: { k: 'ko', v: 1 } },
   { id: 'e19', lg: 3, name: 'Хто тримає другий поверх', rounds: [arenaRound(5, 'night', 'iron')], goal: { k: 'ko', v: 3 } },
+  { id: 'e21', lg: 3, name: 'Судний день', field: 7, rounds: [arenaRound(3, 'sunset', 'city', 'doom')], goal: { k: 'ko', v: 2 } },
   { id: 'c4', lg: 3, name: 'Гран-прі Зими', rounds: [race('spring', 3, 'day'), race('thaw', 3, 'sunset'), arenaRound(3, 'night'), race('thaw', 3, 'night')] }
 ];
 const eventById = Object.fromEntries(EVENTS.map(e => [e.id, e]));
@@ -128,7 +130,7 @@ const isCup = (e) => e.rounds.length > 1;
 const PLACE_SHARE = [1, 0.65, 0.45, 0.3, 0.2, 0.12], placeShare = (place) => PLACE_SHARE[place] || 0.08, CUP_POINTS = [10, 7, 5, 3, 2, 1];
 const PRIZE_DIFF = { easy: 0.8, normal: 1, hard: 1.25 };
 const goalText = (g) => ({ hp: `доїхати зі станом від ${g.v}`, drift: `${g.v} очок за дрифт`, chips: `${g.v} очок за фішки й тарани`, ko: g.v === 1 ? 'знищити суперника' : `знищити суперників: ${g.v}`, pole: 'виграти кваліфікацію' })[g.k];
-const starGoals = (e) => isCup(e) ? ['підсумкове місце в трійці', 'виграти кубок', 'виграти два заїзди'] : ['місце в трійці', e.rounds[0].mode === 'knockout' ? 'лишитися на трасі останнім' : 'перемога за очками', goalText(e.goal)];
+const starGoals = (e) => isCup(e) ? ['підсумкове місце в трійці', 'виграти кубок', 'виграти два заїзди'] : ['місце в трійці', e.rounds[0].rule === 'doom' ? 'вижити до кінця' : e.rounds[0].mode === 'knockout' ? 'лишитися на трасі останнім' : 'перемога за очками', goalText(e.goal)];
 function goalMet(g, r) { return g.k === 'hp' ? r.alive && r.hp >= g.v : g.k === 'drift' ? r.ptsDrift >= g.v : g.k === 'chips' ? r.ptsChips >= g.v : g.k === 'pole' ? !!GRID && GRID.mine > 0 && r.grid === 0 : r.kos >= g.v; }
 
 // ---------- save ----------
@@ -202,8 +204,8 @@ function rivalProfile(id) { const r = rivalById[id], s = CAREER.rivals[id]; retu
 let RUN = null;  // { e, round, spec } while a career race is on
 let HELD = null; // quick-race settings put aside while an event sets its own
 function holdSettings(spec) {
-  if (!HELD) HELD = { track: SETTINGS.track, arena: SETTINGS.arena, laps: SETTINGS.laps, tod: SETTINGS.tod, mode: SETTINGS.mode, difficulty: SETTINGS.difficulty };
-  Object.assign(SETTINGS, { track: spec.track || SETTINGS.track, arena: spec.arena || SETTINGS.arena, laps: spec.laps, tod: spec.tod, mode: spec.mode });
+  if (!HELD) HELD = { track: SETTINGS.track, arena: SETTINGS.arena, arenaRule: SETTINGS.arenaRule, laps: SETTINGS.laps, tod: SETTINGS.tod, mode: SETTINGS.mode, difficulty: SETTINGS.difficulty };
+  Object.assign(SETTINGS, { track: spec.track || SETTINGS.track, arena: spec.arena || SETTINGS.arena, arenaRule: spec.rule || SETTINGS.arenaRule, laps: spec.laps, tod: spec.tod, mode: spec.mode });
 }
 function releaseSettings() { if (HELD) { Object.assign(SETTINGS, HELD); HELD = null; } RUN = null; }
 
@@ -311,9 +313,10 @@ function buyLook(kind, i) { // kind: 'color' (index) or 'livery' (id); an owned 
 
 // ---------- characters speak up during a race ----------
 let lastSay = -99;
+function tagSay(r, text) { r.tagEl.innerHTML = `<span>${faceHtml(r.profile.id)}${text}</span>`; r.tagEl.classList.add('talk'); r.sayUntil = STATE.elapsed + 2.6; }
 function rivalSays(r, what) {
   const say = r.profile.say; if (!say || r.isPlayer || STATE.phase !== 'racing' || (what === 'hit' && STATE.elapsed - lastSay < 5)) return;
   lastSay = STATE.elapsed;
-  if (what === 'hit' && r.alive) { r.tagEl.innerHTML = `<span>${faceHtml(r.profile.id)}${say.hit}</span>`; r.tagEl.classList.add('talk'); r.sayUntil = STATE.elapsed + 2.6; }
+  if (what === 'hit' && r.alive) tagSay(r, say.hit);
   else addKillfeed(`${r.profile.name}: «${say[what]}»`, '');
 }

@@ -72,11 +72,11 @@ function emitSurfaceSpray(surf, x, y, z, vx, vz, strength, slide) {
   const s = strength, j = () => (Math.random() - 0.5) * 3 * s, px = x + (Math.random() - 0.5) * 0.6, pz = z + (Math.random() - 0.5) * 0.6;
   if (surf === MUD) { const t = 0.7 + Math.random() * 0.6; fxAlpha.spawn(px, y + 0.15, pz, vx * 0.35 + j(), (2.2 + Math.random() * 3) * s, vz * 0.35 + j(), 0.105 * t, 0.062 * t, 0.032 * t, 0.5 + Math.random() * 0.4, 13, 0.16 + Math.random() * 0.26, 0.25, 0.95, 0.6); }
   else if (surf === WATER) { for (let k = 0; k < 2; k++) fxAlpha.spawn(px, y + 0.1, pz, vx * 0.3 + j() * 1.6, (2.4 + Math.random() * 3) * s, vz * 0.3 + j() * 1.6, 0.62, 0.72, 0.8, 0.4 + Math.random() * 0.35, 12, 0.22 + Math.random() * 0.3, 1.0, 0.5, 0.8); }
-  else if (surf === GRASS) { const t = 0.7 + Math.random() * 0.6, g = Math.random() < 0.4 ? 1.5 : 1; fxAlpha.spawn(px, y + 0.15, pz, vx * 0.3 + j(), (1.6 + Math.random() * 2.4) * s, vz * 0.3 + j(), 0.12 * t, 0.085 * t * g, 0.035 * t, 0.45 + Math.random() * 0.4, 13, 0.12 + Math.random() * 0.18, 0.2, 0.95, 0.3); }
+  else if (surf === GRASS || surf === LAWN) { const t = 0.7 + Math.random() * 0.6, g = Math.random() < 0.4 ? 1.5 : 1; fxAlpha.spawn(px, y + 0.15, pz, vx * 0.3 + j(), (1.6 + Math.random() * 2.4) * s, vz * 0.3 + j(), 0.12 * t, 0.085 * t * g, 0.035 * t, 0.45 + Math.random() * 0.4, 13, 0.12 + Math.random() * 0.18, 0.2, 0.95, 0.3); }
   else if (surf === GRAVEL) {
     fxAlpha.spawn(px, y + 0.2, pz, vx * 0.2 + j() * 0.6, 0.8 + Math.random() * 1.2, vz * 0.2 + j() * 0.6, 0.42, 0.37, 0.31, 0.7 + Math.random() * 0.6, 0.4, 0.5 + Math.random() * 0.4, 2.4, 0.3, 1.4);
     if (Math.random() < 0.5) fxAlpha.spawn(px, y + 0.1, pz, vx * 0.4 + j(), 2 + Math.random() * 3, vz * 0.4 + j(), 0.2, 0.18, 0.16, 0.5, 16, 0.1 + Math.random() * 0.08, 0, 1, 0.2);
-  } else if (surf === ASPHALT) { if (slide > 0.55) fxAlpha.spawn(px, y + 0.2, pz, vx * 0.12 + j() * 0.3, 0.6 + Math.random() * 0.8, vz * 0.12 + j() * 0.3, 0.72, 0.74, 0.77, 0.8 + Math.random() * 0.6, -0.4, 0.6 + Math.random() * 0.4, 2.6, 0.26 * slide, 1.2); }
+  } else if (surf === ASPHALT || surf === PAVING) { if (slide > 0.55) fxAlpha.spawn(px, y + 0.2, pz, vx * 0.12 + j() * 0.3, 0.6 + Math.random() * 0.8, vz * 0.12 + j() * 0.3, 0.72, 0.74, 0.77, 0.8 + Math.random() * 0.6, -0.4, 0.6 + Math.random() * 0.4, 2.6, 0.26 * slide, 1.2); }
   else if (surf === STEEL) { if (slide > 0.55 && Math.random() < 0.6) fxAdd.spawn(px, y + 0.1, pz, vx * 0.3 + j() * 1.4, 1 + Math.random() * 2.5, vz * 0.3 + j() * 1.4, 3, 1.8, 0.6, 0.2 + Math.random() * 0.2, 14, 0.11, -0.2, 1, 0.5); }
   else emitSnowSpray(x, y, z, vx, vz, 1, s);
 }

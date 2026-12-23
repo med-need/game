@@ -45,6 +45,20 @@ useRacingLine();
 const spite = (P) => clamp(-(P.feel || 0) / 80, -0.35, 1);
 
 
+// ---------- drifting ----------
+// How much a driver likes to go sideways: 0 = never, 1 = every bend that allows it. A roster entry may set its own `drift`
+const DRIFT_TASTE = { 'лихач': 0.95, 'каскадер': 0.9, 'берсерк': 0.7, 'мисливець': 0.65, 'гонщик': 0.5, 'збирач': 0.45, 'блокувальник': 0.4, 'чистюля': 0.2 };
+const driftTaste = (P) => (P.drift !== undefined ? P.drift : DRIFT_TASTE[P.style] || 0.5) * (SETTINGS.difficulty === 'easy' ? 0.6 : 1);
+const SLIDE = { from: 9.5 }; // sideways pull of a bend, m/s² per unit of grip, from which a slide is worth it
+// Keeps a slide going towards a point: `turn` = angle from the direction of travel to it, `dist` = metres to it, `fast` = quicker than wanted.
+// A slide turns the path at about 16 m/s² x grip, so the depth is set by how much of that the bend needs. Returns null once the car should straighten up.
+function holdSlide(car, turn, dist, fast) {
+  const side = car.drifting ? car.driftDir : Math.sign(turn), need = 2 * car.speed * Math.sin(clamp(turn * side, -1.57, 1.57)) / Math.max(6, dist), can = 16 * car.mu / Math.max(8, car.speed), use = turn * side > 1.3 ? 1.5 : need / can;
+  if (!car.onGround || car.speed < DRIFT.keepSpeed + 1 || use < 0.4) return null;
+  const into = car.drifting ? clamp((use - 0.75) * 3.5, -0.4, 1) : 1, pull = !car.drifting || fast || into < 0.25; // off the handbrake the slide keeps its speed, but needs lock to stay alive
+  return { steer: side * into, handbrake: pull, throttle: fast ? 0.35 : 1, brake: 0, turbo: false, slide: true };
+}
+
 const leadingHuman = () => allRacers.filter(r => r.human && r.alive).sort((a, b) => b.totalProgress - a.totalProgress)[0];
 const _cqA = { ..._cq };
 class BotBrain {
@@ -54,7 +68,7 @@ class BotBrain {
     this.plannedLane = this.car.lateral || 0; this.chosenLane = this.plannedLane;
     this.thinkTimer = Math.random() * 0.2; this.stuckTimer = 0; this.reverseTimer = 0; this.grudge = {};
     this.wobblePhase = Math.random() * 10; this.mistakeTimer = 4 + Math.random() * 8; this.mistake = 0;
-    this.takeRamp = null; this.viaCut = false; this.cutLap = 0;
+    this.takeRamp = null; this.viaCut = false; this.cutLap = 0; this.bend = 0; this.slide = false;
   }
   onHit(attacker, dmg) { this.grudge[attacker.id] = (this.grudge[attacker.id] || 0) + dmg * this.prof.grudge; }
   dsTo(idx) { return idxDelta(this.car.trackIdx, idx) * SAMPLE_LEN; }
@@ -213,6 +227,20 @@ class BotBrain {
     return this.follow(dt, x, z, vt, 0, null);
   }
 
+  // throw the car sideways through a tight bend. One roll of the dice per bend, by the driver's taste
+  slideBend(gx, gz, vt, alpha, prey) {
+    const car = this.car, v = car.speed, i = car.trackIdx; let k = 0; for (let j = 2; j <= 8; j += 2) k = Math.max(k, RL.curv[idxWrap(i + j)]);
+    if (k < 1 / 75) { if (this.bend) this.bend = 0; } else if (!this.bend) this.bend = Math.random() < driftTaste(this.prof) ? 1 : -1;
+    const turn = wrapAngle(Math.atan2(gx - car.pos.x, gz - car.pos.z) - Math.atan2(car.vel.x, car.vel.z)), dist = Math.hypot(gx - car.pos.x, gz - car.pos.z);
+    if (!car.drifting) {
+      const tight = v * v * k > SLIDE.from * car.mu;
+      if (this.bend !== 1 || !tight || v < 13 || turn * Math.sign(alpha) < 0.12 || car.onCut || car.hp < 25 || this.takeRamp || prey || Math.abs(car.lateral) > HALF_ROAD - 2.5 || STATE.phase !== 'racing') return null;
+      for (const o of allRacers) if (o !== car && !o.gone && Math.abs(o.pos.x - car.pos.x) + Math.abs(o.pos.z - car.pos.z) < 8) return null; // nobody alongside
+    }
+    const s = holdSlide(car, turn, dist, v > vt + 1); if (!s && car.drifting) this.bend = -1; // one slide per bend
+    return s;
+  }
+
   // steering, pedals, turbo and getting unstuck on the way to a point
   follow(dt, gx, gz, vt, ahead, attackTarget) {
     const car = this.car, P = this.prof, v = car.speed, tx = gx - car.pos.x, tz = gz - car.pos.z;
@@ -235,6 +263,8 @@ class BotBrain {
     const rearSlip = (car.wheelState[2].slip + car.wheelState[3].slip) * 0.5;
     if (rearSlip > 0.65 && throttle > 0) throttle = 0.55;
     if (Math.abs(alpha) > 1.2 && v > 12) { throttle = 0; brake = 0.6; }
+
+    const s = this.slideBend(gx, gz, vt, alpha, attackTarget); if (s) return s;
 
     // turbo decisions
     if (car.turbo > 35 && throttle > 0.9) {
@@ -268,8 +298,9 @@ class ArenaBrain {
     this.goal = 'roam'; this.target = null; this.goalScore = 0;
     this.thinkTimer = Math.random() * 0.3; this.stuckTimer = 0; this.reverseTimer = 0; this.stuckCount = 0; this.grudge = {};
     this.wobblePhase = Math.random() * 10; this.roamDir = Math.random() < 0.5 ? 1 : -1; this.lastSteer = 0;
-    this.orbitTimer = 0; this.detour = 0; this.detourSide = 1; this.runup = 0; this.runX = 0; this.runZ = 0; this.wayUp = null; this.upAt = -4 - Math.random() * 12;
+    this.path = null; this.roamAt = null; this.flick = 0; this.orbitTimer = 0; this.detour = 0; this.detourSide = 1; this.runup = 0; this.runX = 0; this.runZ = 0; this.wayUp = null; this.upAt = -4 - Math.random() * 12;
   }
+  foes() { return allRacers; }
   onHit(attacker, dmg) { this.grudge[attacker.id] = (this.grudge[attacker.id] || 0) + dmg * this.prof.grudge; }
   dist(x, z) { return Math.hypot(x - this.car.pos.x, z - this.car.pos.z); }
   // steer onto the axis of a ramp and up it. Sets the point to drive at; returns 0 = still coming round, 1 = lined up, 2 = on the ramp
@@ -277,7 +308,7 @@ class ArenaBrain {
     const car = this.car, [lx, lz] = rampLocal(r, car.pos.x, car.pos.z), foot = -r.len / 2, off = Math.abs(lx), facing = car._F.x * r.sin + car._F.z * r.cos, half = r.wid / 2 - car.halfW;
     const set = (x, z) => { this.aimX = r.x + x * r.cos + z * r.sin; this.aimZ = r.z - x * r.sin + z * r.cos; };
     this.aimPast = lz - r.len / 2;
-    if (lz > foot && off < half + 0.6 && facing > 0.6 && car.pos.y > r.y + 0.3) { set(0, lz + 9); return 2; }
+    if (lz > foot && off < half + 0.6 && facing > 0.6 && car.pos.y > r.y + 0.3 && (this.aimPast < 1.5 || car.airTime > 0.05)) { set(0, lz + 9); return 2; }
     const gap = foot - lz; // metres left to the foot
     if (gap > 0 && facing > (r.wid > 8 ? 0.72 : 0.82) && off < half - 0.2 + gap * 0.14) { set(0, lz + clamp(gap, 6, 11)); return 1; }
     if (gap > 5 + off * 0.5 || gap > back * 0.7) { set(0, foot - clamp(off * 1.15 - 2, facing > 0.3 ? 0 : 6, back)); return 0; } // merge: the further to the side, the further back onto the axis
@@ -302,7 +333,7 @@ class ArenaBrain {
     const leaderPts = Math.max(...allRacers.map(r => r.totalPoints));
     const styleK = (P.style === 'берсерк' || P.style === 'мисливець') ? 1.25 : 1;
     const opening = STATE.elapsed < 5; // first seconds: spread out and grab pick-ups instead of a head-on pile-up
-    for (const o of allRacers) {
+    for (const o of this.foes()) {
       if (o === car || !o.alive || opening) continue;
       const d = this.cost(o.pos.x, o.pos.z, o.pos.y);
       let sc = P.agg * dc.aggMul * styleK * 1.15;
@@ -354,7 +385,7 @@ class ArenaBrain {
     if (this.thinkTimer <= 0) { this.thinkTimer = 0.2 + dc.reaction * 0.7 + Math.random() * 0.1; this.think(); }
     const F = car._F, S = car._S, v = car.speed, px = car.pos.x, pz = car.pos.z, up = onUpperFloor(car.pos.y);
     const C = ARENA, safeR = STATE.stormR || C.wallR;
-    let tx, tz, vt = 26, t = this.target, aim = null, launching = false, own = null;
+    let tx, tz, vt = 26, t = this.target, aim = null, launching = false, own = null, hold = false;
 
     if (this.goal === 'attack' && t && t.alive && this.runup > 0) {
       // too close and too sideways to hit: drive off to gain a run-up, then charge again
@@ -369,7 +400,7 @@ class ArenaBrain {
         const ax = px - t.pos.x, az = pz - t.pos.z, al = Math.hypot(ax, az) || 1;
         // away from the target, bent toward the arena centre so we don't run into the wall
         let rx = px + ax / al * 26, rz = pz + az / al * 26;
-        rx = lerp(rx, C.cx, 0.35); rz = lerp(rz, C.cz, 0.35);
+        if (!C.city) { rx = lerp(rx, C.cx, 0.35); rz = lerp(rz, C.cz, 0.35); }
         this.runX = rx; this.runZ = rz;
       }
       const closing = Math.max(8, v + 4);
@@ -388,6 +419,12 @@ class ArenaBrain {
       const m = this.lineUp(t, t.y ? 11 : 18);
       tx = this.aimX; tz = this.aimZ; vt = m ? 50 : 22; launching = m > 0; own = m >= 0 ? t : null;
       if (m === 2 && this.aimPast > 2) this.thinkTimer = 0; // over the lip: pick something new
+    } else if (this.goal === 'go' && t) { // a place to be, chosen by the hunters of Judgment Day
+      tx = t.x; tz = t.z; vt = t.vt || 30; const d = this.dist(tx, tz);
+      if (d < 4.5) { if (t.hold) hold = true; else this.thinkTimer = 0; } else if (t.hold) vt = Math.min(vt, 7 + d * 0.8);
+    } else if (C.city) { // roam from one open place to the next
+      if (!this.roamAt || this.dist(this.roamAt.x, this.roamAt.z) < 9 || Math.hypot(this.roamAt.x - C.cx, this.roamAt.z - C.cz) > safeR - 6) this.roamAt = randomSpot(C.cx, C.cz, Math.min(safeR - 8, 112));
+      tx = this.roamAt.x; tz = this.roamAt.z; vt = 26;
     } else {
       // roam: cruise along a ring, scanning for prey
       const a = Math.atan2(pz - C.cz, px - C.cx) + 0.55 * this.roamDir, rr = up ? 11.5 : clamp(safeR - 14, 16, C.roamR || 30);
@@ -402,21 +439,33 @@ class ArenaBrain {
       if (high !== up && !flying) { route = floorRoute(car, tx, tz, high); aim = null; launching = false; own = route.ramp; launching = route.lined; tx = route.x; tz = route.z; vt = route.vt; }
     }
     // keep goals inside the safe zone
-    { const dx = tx - C.cx, dz = tz - C.cz, r = Math.hypot(dx, dz), lim = Math.min(C.wallR - 5, safeR - (own ? 1.5 : 5));
+    { if (C.city) { const h = CITY.half - 3; tx = clamp(tx, C.cx - h, C.cx + h); tz = clamp(tz, C.cz - h, C.cz + h); }
+      const dx = tx - C.cx, dz = tz - C.cz, r = Math.hypot(dx, dz), lim = Math.min(C.city ? 999 : C.wallR - 5, safeR - (own ? 1.5 : 5));
       if (r > lim) { tx = C.cx + dx / r * lim; tz = C.cz + dz / r * lim; } }
     const myR = Math.hypot(px - C.cx, pz - C.cz);
     if (myR > safeR - (own ? 0 : 2)) { tx = C.cx; tz = C.cz; vt = 40; this.goal = 'storm'; this.thinkTimer = Math.max(this.thinkTimer, 0.4); }
+
+    // round the houses
+    let via = null;
+    if (C.city && !hold && !launching) {
+      via = navSteer(this, tx, tz, dt, this.bold || 1);
+      if (via) { tx = via.x; tz = via.z; vt = Math.min(Math.max(vt, 24), via.vt); if (aim) vt = Math.min(38, via.vt); aim = null; }
+      if (v > 9) { // whatever the plan, do not fly into a wall
+        const ux = car.vel.x / v, uz = car.vel.z / v; let d = 3; while (d < 34 && cityFree(px + ux * d, pz + uz * d, 1.2)) d += 2.5;
+        if (d < 34 && !(aim && d > this.dist(aim.pos.x, aim.pos.z))) vt = Math.min(vt, Math.sqrt(2 * 9 * Math.max(0, d - 4)) * (this.bold || 1) + 6);
+      }
+    }
 
     // wall avoidance: look ahead along the velocity
     const look = clamp(v * 0.75, 4, 26);
     const ax = px + (v > 3 ? car.vel.x / v : F.x) * look, az = pz + (v > 3 ? car.vel.z / v : F.z) * look;
     const ar = Math.hypot(ax - C.cx, az - C.cz), wallLim = C.wallR - 6;
-    if ((C.deck ? arenaEdge(ax, az).d > -6 : ar > wallLim) && !aim && !launching) { const k = clamp((C.deck ? _edge.d + 6 : ar - wallLim) / 8, 0, 0.85); tx = lerp(tx, C.cx, k); tz = lerp(tz, C.cz, k); }
+    if (!C.city && (C.deck ? arenaEdge(ax, az).d > -6 : ar > wallLim) && !aim && !launching) { const k = clamp((C.deck ? _edge.d + 6 : ar - wallLim) / 8, 0, 0.85); tx = lerp(tx, C.cx, k); tz = lerp(tz, C.cz, k); }
     const radialV = ((px - C.cx) * car.vel.x + (pz - C.cz) * car.vel.z) / Math.max(1, myR);
-    if (myR > C.wallR - 12 && radialV > 9 && !aim) vt = Math.min(vt, 20);
+    if (!C.city && myR > C.wallR - 12 && radialV > 9 && !aim) vt = Math.min(vt, 20);
 
     // just backed out of a dead end: go round it instead of straight at the goal again
-    if (this.detour > 0 && this.reverseTimer <= 0) { this.detour -= dt; tx = px + S.x * this.detourSide * 12 + F.x * 5; tz = pz + S.z * this.detourSide * 12 + F.z * 5; aim = null; vt = Math.min(vt, 16); }
+    if (this.detour > 0 && this.reverseTimer <= 0) { this.detour -= dt; const k = this.detourSide; if (C.city && !cityFree(px + S.x * k * 5 + F.x * 3, pz + S.z * k * 5 + F.z * 3, 1.2)) this.detourSide = -k; tx = px + S.x * this.detourSide * 12 + F.x * 5; tz = pz + S.z * this.detourSide * 12 + F.z * 5; aim = null; vt = Math.min(vt, 16); }
     // local frame towards the goal
     let dxg = tx - px, dzg = tz - pz;
     const fwd = dxg * F.x + dzg * F.z, lat = dxg * S.x + dzg * S.z;
@@ -438,7 +487,7 @@ class ArenaBrain {
       else if (!route || Math.hypot(tx - C.cx, tz - C.cz) > 6) avoid(C.cx, C.cz, C.deck.hole + 0.6, 1.5); // the hatch
     }
     for (const r of C.ramps) {
-      if (r === own && (launching || this.aimPast < -r.len - 1) || C.deck && r.y > 0 !== up) continue;
+      if (C.city || r === own && (launching || this.aimPast < -r.len - 1) || C.deck && r.y > 0 !== up) continue; // in the town the map knows them
       // treat the ramp as three circles along its axis (solid walls)
       for (const k of [-0.33, 0, 0.33]) avoid(r.x + r.sin * r.len * k, r.z + r.cos * r.len * k, r.wid * 0.5, 1.2);
     }
@@ -458,12 +507,23 @@ class ArenaBrain {
     this.wobblePhase += dt * 1.7; steer += Math.sin(this.wobblePhase) * (1 - P.skill) * 0.5;
     steer = clamp(steer, -1, 1);
 
+    if (hold) { this.stuckTimer = 0; return { throttle: 0, brake: v > 1.5 ? 1 : 0, steer: 0, handbrake: v < 4, turbo: false }; }
+    const slide = this.slideTurn(tx, tz, vt, launching || this.reverseTimer > 0, !!aim, via); if (slide) return slide;
     let throttle = 0, brake = 0, handbrake = false, turbo = false;
     if (v < vt - 0.5) throttle = 1; else if (v > vt + 2) brake = clamp((v - vt) / 8, 0.2, 1); else throttle = 0.45;
     // goal behind: handbrake turn when fast, full lock when slow
     if (Math.abs(alpha) > 1.25) {
       steer = Math.sign(alpha);
       if (v > 11) { handbrake = true; throttle = 0.35; brake = 0; } else { throttle = 0.85; brake = 0; }
+    }
+    if (C.city && Math.abs(alpha) > 0.75 && !launching) { // a tight place: turn slowly, and back up rather than nose into a house
+      const room = (sx, sz, m) => { let d = 2; while (d < m && cityFree(px + sx * d, pz + sz * d, 1)) d += 1.25; return d; }, k = Math.sign(alpha), c = Math.cos(0.6), q = Math.sin(0.6) * k;
+      const front = Math.min(room(F.x, F.z, 14), room(F.x * c + S.x * q, F.z * c + S.z * q, 14));
+      if (this.reverseTimer > 0) { if (Math.abs(alpha) < 0.9 && front > 7 || room(-F.x, -F.z, 5) < 4) this.reverseTimer = Math.min(this.reverseTimer, 0.05); }
+      else if (front < 13) {
+        handbrake = false; if (v > 7.5) { throttle = 0; brake = clamp((v - 6) / 6, 0.25, 1); } else { throttle = v < 5.5 ? 0.8 : 0.2; brake = 0; }
+        if (front < 4.6 && v < 4 && room(-F.x, -F.z, 6) > 5) { this.reverseTimer = 1.5; this.stuckTimer = 0; }
+      }
     }
     const rearSlip = (car.wheelState[2].slip + car.wheelState[3].slip) * 0.5;
     if (rearSlip > 0.7 && throttle > 0 && !handbrake) throttle = 0.6;
@@ -477,8 +537,26 @@ class ArenaBrain {
     }
     if (STATE.phase === 'racing' && v < 2.2 && throttle > 0) {
       this.stuckTimer += dt;
-      if (this.stuckTimer > 1.1) { this.stuckTimer = 0; this.reverseTimer = 0.9; this.stuckCount++; if (C.deck) { this.detour = 1.1; if (this.stuckCount > 1) this.detourSide *= -1; } if (this.stuckCount > 3) { this.stuckCount = 0; car.recover(false); } }
+      if (this.stuckTimer > 1.1) { this.stuckTimer = 0; this.reverseTimer = 0.9; this.stuckCount++; if (C.deck || C.city) { this.detour = 1.1; if (this.stuckCount > 1) this.detourSide *= -1; } if (this.stuckCount > 3) { this.stuckCount = 0; car.recover(false); } }
     } else { this.stuckTimer = Math.max(0, this.stuckTimer - dt); if (v > 8) this.stuckCount = 0; }
     return { throttle, brake, steer, handbrake, turbo };
   }
+
+  // swing the tail out to turn round or to get through a corner. Taste decides about gentle bends, a goal far to the side always gets a slide
+  slideTurn(tx, tz, vt, no, prey, via) {
+    const car = this.car, v = car.speed, dist = Math.hypot(tx - car.pos.x, tz - car.pos.z), turn = v > 2 ? wrapAngle(Math.atan2(tx - car.pos.x, tz - car.pos.z) - Math.atan2(car.vel.x, car.vel.z)) : 0, a = Math.abs(turn);
+    if (no || a < 0.35) this.flick = 0; else if (!this.flick) this.flick = Math.random() < driftTaste(this.prof) ? 1 : -1;
+    if (!car.drifting) {
+      if (no || v < 10 || car.forwardSpeed < 8 || !car.onGround || car.hp < 12 || a < 0.65 || a < 1.3 && (this.flick !== 1 || prey) || prey && dist < 14) return null;
+      // is there room for the arc
+      const s = Math.sign(turn), R = v * v / (16 * car.mu) + 2, hx = car.vel.x / v, hz = car.vel.z / v;
+      for (const [f, q] of [[0.5, 0.15], [0.85, 0.5], [1, 0.9]]) { const x = car.pos.x + hx * R * f + hz * s * R * q, z = car.pos.z + hz * R * f - hx * s * R * q; if (ARENA.city ? !cityFree(x, z, 2) : arenaEdge(x, z).d > -4) return null; }
+    } else if (no) return null;
+    return holdSlide(car, turn, dist, v > vt + 2 && !via);
+  }
+}
+// an open spot in the town
+function randomSpot(cx, cz, r) {
+  for (let i = 0; i < 30; i++) { const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * r, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (Math.max(Math.abs(x - ARENA.cx), Math.abs(z - ARENA.cz)) < CITY.half - 5 && cityFree(x, z, 3)) return { x, z }; }
+  return { x: ARENA.cx, z: ARENA.cz + 32 };
 }

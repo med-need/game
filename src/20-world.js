@@ -745,6 +745,7 @@ function buildLightTowers() {
 }
 let lightPoolMat = null;
 
+let mountains = null;
 function buildMountains() {
   const geo = new THREE.IcosahedronGeometry(1, 2);
   const mats = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
@@ -767,7 +768,7 @@ function buildMountains() {
     const m = new THREE.Mesh(g, mats); m.position.set(72 + Math.cos(a) * dist, -30, Math.sin(a) * dist);
     m.rotation.y = r() * 6; group.add(m);
   }
-  scene.add(group);
+  scene.add(mountains = group);
 }
 
 // Pine trees: one merged geometry with vertex colours, instanced
@@ -1124,4 +1125,4 @@ function buildWorld() {
   scene.add(arenaGroup); useArena(SETTINGS.arena);
   applyWorldVisibility();
 }
-function applyWorldVisibility() { raceGroup.visible = MODE === 'race'; for (const id in TRACKS) TRACKS[id].group.visible = TRACKS[id] === TRACK; arenaGroup.visible = MODE === 'arena'; for (const id in ARENAS) ARENAS[id].group.visible = ARENAS[id] === ARENA; }
+function applyWorldVisibility() { raceGroup.visible = MODE === 'race'; for (const id in TRACKS) TRACKS[id].group.visible = TRACKS[id] === TRACK; arenaGroup.visible = MODE === 'arena'; mountains.visible = !(MODE === 'arena' && ARENA.city); for (const id in ARENAS) ARENAS[id].group.visible = ARENAS[id] === ARENA; }

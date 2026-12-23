@@ -45,6 +45,7 @@ function initPickups() { if (MODE === 'arena') initArenaPickups(); else initTrac
 function initArenaPickups() {
   clearPickups();
   if (ARENA.deck) return initIronPickups();
+  if (ARENA.city) return initCityPickups();
   ARENA.ramps.forEach(r => {
     const d = r.len * 0.5 + 9;
     spawnChip(r.x + r.sin * d, r.h + 2.6, r.z + r.cos * d, PTS.mega, 0, 0, false, true, r);
@@ -71,6 +72,13 @@ function initIronPickups() {
   for (const p of [[0, 11.5], [0, -11.5], [11.5, -2], [-11.5, 2]]) chip(p, D.h + 1.15);
   bonus([-12, 12], D.h, 0); bonus([12, -12], D.h, 3); // the best ones are upstairs
   [[67.5, 1], [157.5, 2], [247.5, 1], [337.5, 2]].forEach(([a, k]) => bonus(polar(a, 34), 0, k));
+}
+function initCityPickups() {
+  const A = ARENA, chip = (x, z) => spawnChip(A.cx + x, 1.15, A.cz + z, PTS.chip, 0, 0, false, true), bonus = (k, x, z) => spawnBonus(A.cx + x, 1.4, A.cz + z, BONUS_DEFS[k], 0, 0);
+  for (const r of A.ramps) { const d = r.len * 0.5 + r.mega[0]; spawnChip(r.x + r.sin * d, r.mega[1], r.z + r.cos * d, PTS.mega, 0, 0, false, true, r); }
+  for (const [x, z] of [[-18, 20], [18, 20], [-18, -14], [18, -14], [0, 38], [-34, 46], [34, 46], [-112, 58], [112, 58], [0, 114], [-18, -76], [18, -76], [-112, -114], [-50, -34], [50, -34], [58, 1], [-82, 66], [70, 78], [-92, -34], [114, 0], [-44, -70], [90, -52]]) chip(x, z);
+  // 0 armour, 1 repair, 2 turbo, 3 ram: one of each near the square, the rest in the yards
+  for (const [k, x, z] of [[1, 0, -36], [3, 0, 26], [1, 60, 8], [0, -92, -84], [1, -84, 112], [2, -102, 46], [2, 102, 46], [3, 104, -98], [1, 102, 76], [0, -50, -68], [3, -70, -112], [0, 60, 90], [2, 0, 72], [1, -72, 6]]) bonus(k, x, z);
 }
 function initTrackPickups() {
   clearPickups();
@@ -111,6 +119,7 @@ function updatePickups(dt) {
     if (c.vy || c.vx || c.vz) {
       c.vy -= GRAVITY * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
       const g = groundAt(c.x, c.z, c.trackIdx, _gC, c.y); c.trackIdx = g.idx; c.lat = g.lateral;
+      if (ARENA.city && MODE === 'arena' && citySolid(c.x, c.z)) { c.x -= c.vx * dt; c.z -= c.vz * dt; c.vx *= -0.4; c.vz *= -0.4; }
       if (c.y < g.h + 1.1) { c.y = g.h + 1.1; c.vy = 0; c.vx *= 0.5; c.vz *= 0.5; if (Math.abs(c.vx) < 0.2) { c.vx = 0; c.vz = 0; } }
     }
     c.mesh.position.set(c.x, c.y + Math.sin(c.bob) * 0.22, c.z); c.mesh.rotation.y += dt * 2.8;
@@ -306,6 +315,7 @@ function ironMinimap(c) {
 function buildMinimapBase() {
   const c = mmBase.getContext('2d'); c.clearRect(0, 0, 300, 300);
   if (MODE === 'arena' && ARENA.deck) return ironMinimap(c);
+  if (MODE === 'arena' && ARENA.city) return cityMinimap(c);
   if (MODE === 'arena') {
     const R = ARENA.wallR + 1;
     mmBounds = { minX: ARENA.cx - R, maxX: ARENA.cx + R, minZ: ARENA.cz - R, maxZ: ARENA.cz + R };
@@ -378,7 +388,7 @@ function updateHUD() {
   if (arena) { const left = Math.max(0, arenaDuration() - STATE.elapsed); setText(el['hud-lap'], 'lap', `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`); }
   else setText(el['hud-lap'], 'lap', QUALI ? '1<span>/1</span>' : isKnockout() ? String(player.lap) : `${Math.min(SETTINGS.laps, player.lap)}<span>/${SETTINGS.laps}</span>`);
   const n = allRacers.length;
-  setText(el['hud-pos'], 'pos', `${QUALI ? QUALI.place : pos}<span>/${isKnockout() && !QUALI && player.alive ? alive : n}</span>`);
+  setText(el['hud-pos'], 'pos', isDoom() ? `${huntersLeft()}<span>/${n - 1}</span>` : `${QUALI ? QUALI.place : pos}<span>/${isKnockout() && !QUALI && player.alive ? alive : n}</span>`);
   setText(el['hud-alive'], 'alive', `${alive}<span>/${n}</span>`);
   updateRulesHUD(order);
   setText(el['hud-points'], 'pts', String(player.totalPoints));
@@ -511,10 +521,10 @@ function syncMenu() {
   $('setup-summary').textContent = `${label('difficulty')}, ${length}, ${label('tod')}`;
   document.querySelectorAll('.mode[data-mode]').forEach(b => b.classList.toggle('on', !careerTab() && b.dataset.mode === SETTINGS.mode));
   $('track-row').hidden = careerTab() || MODE === 'arena'; $('cars-row').hidden = $('track-row').hidden || !TRACK_DEFS[SETTINGS.track].grid;
-  $('arena-row').hidden = careerTab() || MODE !== 'arena';
+  $('arena-row').hidden = $('rule-row').hidden = careerTab() || MODE !== 'arena';
   $('menu').classList.toggle('no-laps', isKnockout());
-  $('laps-label').textContent = MODE === 'arena' ? 'Раунд, хв' : 'Кола';
-  $('btn-start-game').textContent = MODE === 'arena' ? 'На арену' : 'Старт';
+  $('laps-label').textContent = MODE === 'arena' ? 'Раунд, хв' : 'Кола'; if (el['hud-laptime']) hudLabels();
+  $('btn-start-game').textContent = isDoom() ? 'Прийняти бій' : MODE === 'arena' ? 'На арену' : 'Старт';
 }
 // the scenery of a track is built the first time it is chosen, so show the choice before the short pause
 function setTrack(id) {
@@ -534,16 +544,20 @@ function pickMode(m) {
   if (m === SETTINGS.mode) ; else if (m === 'knockout') { SETTINGS.raceTrack = was; SETTINGS.track = SETTINGS.koTrack || 'oval'; } else if (isKnockout()) { SETTINGS.koTrack = was; SETTINGS.track = SETTINGS.raceTrack || 'thaw'; }
   setMode(m); if (SETTINGS.track !== TRACK.id) setTrack(SETTINGS.track);
 }
+function hudLabels() {
+  const lbl = (id) => el[id].previousElementSibling; el['storm-warn'].textContent = ARENA.zone.warn;
+  lbl('hud-pos').textContent = isDoom() ? 'Ворогів' : 'Місце'; lbl('hud-lap').textContent = MODE === 'arena' ? 'Час' : 'Коло';
+  el['hud-laptime'].previousSibling.textContent = MODE === 'arena' ? ARENA.zone.label : 'Коло ';
+  el['hud-best'].previousSibling.textContent = MODE === 'arena' ? 'KO ' : 'Краще ';
+  $('hud').classList.toggle('doom', isDoom());
+}
 // switch map + rules ('race' | 'knockout' | 'arena')
 function setMode(m) {
   SETTINGS.mode = m === 'arena' || m === 'knockout' ? m : 'race'; MODE = m === 'arena' ? 'arena' : 'race'; saveSettings();
   if (STATE.phase === 'menu' && !careerTab()) setField(quickField());
   if (MODE === 'arena') useArena(SETTINGS.arena);
   applyWorldVisibility(); clearPickups(); buildMinimapBase();
-  const lbl = (id) => el[id].previousElementSibling; el['storm-warn'].textContent = ARENA.zone.warn;
-  lbl('hud-lap').textContent = MODE === 'arena' ? 'Час' : 'Коло';
-  el['hud-laptime'].previousSibling.textContent = MODE === 'arena' ? ARENA.zone.label : 'Коло ';
-  el['hud-best'].previousSibling.textContent = MODE === 'arena' ? 'KO ' : 'Краще ';
+  hudLabels();
   el['storm-warn'].style.display = 'none';
   STATE.stormR = ARENA.outR; setStormVisual(STATE.stormR, 0);
   clearRaceVisuals();
@@ -564,7 +578,7 @@ function showMenu() {
 //  GAME FLOW
 // =====================================================================
 function clearRaceVisuals() {
-  clearDebris(); resetFireLights(); clearSkids(); resetBarrier(); resetReeds(); fxAdd.clear(); fxAlpha.clear();
+  clearDebris(); resetCityProps(); resetFireLights(); clearSkids(); resetBarrier(); resetReeds(); fxAdd.clear(); fxAlpha.clear();
   $('killfeed').innerHTML = ''; dmgPopups.forEach(p => p.el.remove()); dmgPopups.length = 0;
 }
 // load the track and the field, then the starting grid (races) or straight off (arena)
@@ -581,14 +595,15 @@ function startRace() {
 }
 function launchRace() {
   QUALI = null; lineUp();
-  clearRaceVisuals(); initPickups();
+  clearRaceVisuals(); initPickups(); hudLabels(); startDoom();
   ['menu', 'finish-modal', 'pause-modal', 'spectate-bar', 'grid-modal'].forEach(id => $(id).style.display = 'none');
   for (const r of allRacers) {
-    if (r.isPlayer) r.brain = null; else r.brain = MODE === 'arena' ? new ArenaBrain(r, r.profile) : new BotBrain(r, r.profile);
+    if (r.isPlayer) r.brain = null; else r.brain = isDoom() ? new HunterBrain(r, r.profile) : MODE === 'arena' ? new ArenaBrain(r, r.profile) : new BotBrain(r, r.profile);
     r.reset(); r.setLights(currentTod.night);
   }
   startCountdown();
   if (isKnockout()) showToast(koIntro(), '', 3800);
+  else if (isDoom()) showToast(doomIntro(), '', 3800);
   else if (RUN) showToast(isCup(RUN.e) ? `${RUN.e.name}, заїзд ${RUN.round + 1}` : `Третя зірка: ${goalText(RUN.e.goal)}`, '', 3400);
   else if ((SETTINGS.driveHints || 0) < 3) { SETTINGS.driveHints = (SETTINGS.driveHints || 0) + 1; saveSettings(); showToast('Ручник у повороті пускає в занос, газ двічі вмикає турбо', '', 3400); }
 }
@@ -623,10 +638,10 @@ function endRace(reason, order) {
     STATE.finishCounter++; r.finishRank = STATE.finishCounter; r.ptsFinish += finishPoints(STATE.finishCounter); r.ptsSurvival += PTS.survive; r.finished = true;
   });
   if (player.alive) player.brain = MODE === 'arena' ? new ArenaBrain(player, AUTOPILOT) : new BotBrain(player, AUTOPILOT);
-  const ko = isKnockout(), sorted = order || allRacers.slice().sort((a, b) => ko ? a.finishRank - b.finishRank : b.totalPoints - a.totalPoints);
+  const ko = isKnockout() || isDoom(), sorted = order || allRacers.slice().sort((a, b) => ko ? a.finishRank - b.finishRank : b.totalPoints - a.totalPoints);
   const won = sorted[0] === player;
   $('res-col-finish').textContent = MODE === 'arena' ? 'Місце' : 'Фініш'; $('res-col-lap').textContent = MODE === 'arena' ? 'Жив' : 'Коло';
-  $('finish-title').textContent = won ? 'Перемога!' : `${sorted.indexOf(player) + 1}-е місце${ko ? '' : ' за очками'}`;
+  $('finish-title').textContent = isDoom() ? won ? 'Ви вижили!' : 'Вас наздогнали' : won ? 'Перемога!' : `${sorted.indexOf(player) + 1}-е місце${ko ? '' : ' за очками'}`;
   $('finish-reason').textContent = reason;
   $('results-tbody').innerHTML = sorted.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td class="pilot">${faceHtml(r.isPlayer ? null : r.profile.id)}${esc(r.profile.name)}</td><td>${r.ptsFinish}</td><td>${r.ptsKO}</td><td>${r.ptsChips}</td><td>${r.ptsDrift}</td><td>${r.ptsSurvival}</td><td class="col-lap">${MODE === 'arena' ? fmtTime(r.surviveTime) : fmtTime(r.bestLap)}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
   $('btn-rematch').textContent = 'Реванш'; $('btn-finish-menu').textContent = 'Меню'; $('btn-finish-menu').hidden = false; $('career-result').hidden = true;
@@ -801,7 +816,7 @@ function updatePerf(dt) {
 }
 // shrinking blizzard, storm damage, round timer
 function updateArena(dt) {
-  STATE.stormR = stormRadius(STATE.elapsed);
+  STATE.stormR = isDoom() ? ARENA.outR : stormRadius(STATE.elapsed);
   for (const r of allRacers) {
     if (!r.alive) continue;
     const d = Math.hypot(r.pos.x - ARENA.cx, r.pos.z - ARENA.cz);
@@ -811,7 +826,7 @@ function updateArena(dt) {
     }
   }
   if (!STATE.stormWarned && stormOn()) { STATE.stormWarned = true; showToast(ARENA.zone.toast, 'gold'); addKillfeed(ARENA.zone.feed, 'bonus'); }
-  if (STATE.elapsed >= arenaDuration()) endRace('Час раунду вийшов! Вижили: ' + allRacers.filter(r => r.alive).map(r => r.profile.name).join(', ') + '.');
+  if (STATE.elapsed >= arenaDuration()) endRace(isDoom() ? doomResult() : 'Час раунду вийшов! Вижили: ' + allRacers.filter(r => r.alive).map(r => r.profile.name).join(', ') + '.');
 }
 function simStep(dt) {
   const racing = STATE.phase === 'racing';
@@ -823,6 +838,7 @@ function simStep(dt) {
   const canDrive = racing || STATE.phase === 'finished';
   for (const r of allRacers) r.step(dt, canDrive);
   resolveCollisions();
+  if (MODE === 'arena') updateCityProps();
   stepDebris(dt);
 }
 let lastTime = performance.now();
@@ -857,10 +873,10 @@ function animateBody(now) {
     fxAdd.update(frameDt); fxAlpha.update(frameDt); updateShockwaves(frameDt); afterFrame();
     if (simActive) { updateHUD(); updatePopupsAndTags(frameDt); updateRecoverButton(frameDt); }
     snowMatFall.uniforms.time.value += frameDt;
-    snowMatFall.uniforms.amount.value = MODE === 'race' && TRACK.season ? 1 - smoothstep(0.15, 0.6, TRACK.season(_camTarget.x, _camTarget.z)) : MODE === 'arena' && ARENA.deck ? 0.5 : 1; // it does not snow in spring
+    snowMatFall.uniforms.amount.value = MODE === 'race' && TRACK.season ? 1 - smoothstep(0.15, 0.6, TRACK.season(_camTarget.x, _camTarget.z)) : MODE === 'arena' ? (ARENA.city ? 0 : ARENA.deck ? 0.5 : 1) : 1; // it does not snow in spring, let alone in summer
     if (MODE === 'arena' && stormMat) {
       stormMat.uniforms.time.value += frameDt; stormMat.uniforms.night.value = currentTod.night ? 1 : 0;
-      updateIronArena(frameDt, focusCar());
+      updateIronArena(frameDt, focusCar()); updateCity(frameDt, focusCar());
       const shrinking = stormOn() && (STATE.phase === 'racing' || STATE.phase === 'finished');
       setStormVisual(STATE.stormR, shrinking ? 1 : 0);
     }
@@ -912,7 +928,7 @@ async function boot() {
 }
 
 // debug / test hooks
-window.__zr = {
+window.__zr = { citySolid,
   STATE, SETTINGS, INPUT, get racers() { return allRacers; }, get player() { return player; }, startRace, launchRace, startQuali, openGrid, endRace, showMenu, pickMode, get GRID() { return GRID; }, get QUALI() { return QUALI; }, qualiRun,
   simulate(seconds) { const n = Math.round(seconds / FIXED_DT); for (let i = 0; i < n; i++) { if (STATE.phase === 'countdown') { updateCountdown(FIXED_DT); } simStep(FIXED_DT); updatePickups(FIXED_DT); } },
   get RL() { return RL; }, get TRACK() { return TRACK; }, get TRACK_LENGTH() { return TRACK_LENGTH; }, SURF, roadSurface, queryTrack, get ARENA() { return ARENA; }, ARENAS, setArena, onUpperFloor, groundAt, setMode, setTrack, get mode() { return MODE; },
