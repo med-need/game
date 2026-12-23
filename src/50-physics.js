@@ -104,7 +104,7 @@ class Racer {
     this.zones = { front: 100, rear: 100, left: 100, right: 100 };
     this.detached = {}; this.fireLightSlot = null; this.lastHitBy = null; this.lastHitTime = -99;
     this.tookFrom = {}; this.wreckedBy = null; this.stopTalking();
-    this.ptsFinish = 0; this.ptsKO = 0; this.ptsChips = 0; this.ptsSurvival = 0; this.kos = 0; this.stormAcc = 0; this.surviveTime = 0;
+    this.ptsFinish = 0; this.ptsKO = 0; this.ptsChips = 0; this.ptsSurvival = 0; this.kos = 0; this.smashed = this.smashPts = 0; this.stormAcc = 0; this.surviveTime = 0;
     this.trackIdx = slot.idx; this.trackS = slot.idx; this.trackTx = t.x; this.trackTz = t.z; this.groundY = p.y; this.lateral = slot.lat; this.lap = 1; this.maxIdxThisLap = 0;
     if (MODE === 'arena') { this.trackIdx = 0; this.trackS = 0; this.lateral = 0; this.groundY = this.pos.y - COM_H; const f = _t1.set(0, 0, 1).applyQuaternion(this.quat); this.trackTx = f.x; this.trackTz = f.z; }
     this.totalProgress = slot.idx / TRACK_SAMPLES - 1; this.gone = this.dropped = false; this.wreckTime = 0;
@@ -123,7 +123,7 @@ class Racer {
     this.render(1, 0);
   }
   stopTalking() { this.sayUntil = 0; if (this.tagEl) { this.tagEl.textContent = this.profile.name; this.tagEl.classList.remove('talk'); } }
-  get totalPoints() { return this.ptsFinish + this.ptsKO + this.ptsChips + this.ptsDrift + this.ptsSurvival; }
+  get totalPoints() { return this.ptsFinish + this.ptsKO + this.ptsChips + this.ptsDrift + this.ptsSurvival + this.smashPts; }
   get yaw() { return Math.atan2(this._F.x, this._F.z); }
   get x() { return this.pos.x; } get y() { return this.pos.y; } get z() { return this.pos.z; }
   get vx() { return this.vel.x; } get vz() { return this.vel.z; }
@@ -527,12 +527,13 @@ class Racer {
     } else {
       const C = TRACK.cut, c = C && inCutBox(C, x, z) ? queryCut(C, x, z, _cqB) : null, nearCut = c && c.dist < C.wall + 4;
       const m = nearCut && c.deep ? null : queryMain(x, z, this.trackIdx, _tqB), byMain = m && m.dist + reach > BARRIER_LAT, byCut = nearCut && (!m || m.dist > HALF_ROAD - 3);
-      if (!byMain && !(byCut && !m && c.dist + reach > C.wall)) return this.leaveWall();
+      if (TRACK.town) n = cityContacts(this, n); // trees and lamps on the pavement
+      if (!n && !byMain && !(byCut && !m && c.dist + reach > C.wall)) return this.leaveWall();
       for (const [a, b] of WALL_PROBES) {
         const dx = S.x * a * this.halfW + F.x * b * this.halfL, dz = S.z * a * this.halfW + F.z * b * this.halfL;
         const lm = m ? m.lateral + dx * m.rx + dz * m.rz : 0, om = m ? Math.abs(lm) - BARRIER_LAT : 99;
         const lc = byCut ? c.lateral + dx * c.rx + dz * c.rz : 0, oc = byCut ? Math.abs(lc) - C.wall : 99;
-        if (om <= 0 || oc <= 0) continue; // on the main road or on the side road
+        if (om <= 0 || oc <= 0 || n >= _contacts.length) continue; // on the main road or on the side road
         if (oc < om) n = addContact(n, x + dx, z + dz, -c.rx * Math.sign(lc), -c.rz * Math.sign(lc), oc, WALL.logMu);
         else { n = addContact(n, x + dx, z + dz, -m.rx * Math.sign(lm), -m.rz * Math.sign(lm), om, WALL.mu); if (om > 0.05) pushBarrier(m.idx + Math.round((dx * m.tx + dz * m.tz) / SAMPLE_LEN), Math.sign(lm), Math.min(0.9, om)); }
       }
@@ -608,7 +609,7 @@ class Racer {
       if (this.isPlayer && this.alive) { audio.playScrape(0.4 + k * 0.6); STATE.shake = Math.max(STATE.shake, 0.05 + k * 0.07); }
     }
   }
-  get edgeSurface() { return MODE === 'arena' && ARENA.city ? PAVING : MODE === 'arena' && ARENA.deck ? STEEL : MODE !== 'arena' && TRACK.season && TRACK.season(this.pos.x, this.pos.z) > 0.5 ? GRASS : SNOW; }
+  get edgeSurface() { return inTown() ? PAVING : MODE === 'arena' && ARENA.deck ? STEEL : MODE !== 'arena' && TRACK.season && TRACK.season(this.pos.x, this.pos.z) > 0.5 ? GRASS : SNOW; }
   wallImpact(c, v) {
     this.resetDriftScore(); // a drift counts only when it ends clean
     const p = _wp.copy(c.p), k = Math.min(1, v / 24), hard = MODE === 'arena' ? ARENA.hard : 1;

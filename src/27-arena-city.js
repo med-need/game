@@ -2,14 +2,19 @@
 //  «ЦЕНТР НОВОВОЛИНСЬКА» — the middle of a real town in summer: the square, the palace of culture, the boulevard, yards and a stadium
 //  Local axes: x east, z south (towards the usual camera), origin in the middle of the square. 240 x 240 m.
 // =====================================================================
-const CITY = { half: 120, blocks: [], posts: [], areas: [], trees: [], lamps: [], props: [], parked: [], ready: false };
+// Two towns come from one plan: the arena, and the race track «Нововолинськ», where two streets are wider so that the road fits (29-town-track.js).
+// cars: parked cars, near / small: solid and light things by 8 m squares
+const newTown = (track) => ({ half: 120, track: track || null, blocks: [], posts: [], areas: [], trees: [], lamps: [], props: [], cars: [], near: new Map(), small: new Map(), ready: false });
+let CITY = newTown(); // the town in use
 ARENAS.city = {
-  id: 'city', name: 'Центр Нововолинська', full: 'Центр Нововолинська', cx: 72, cz: 2, flatR: 120, wallR: 120, outR: 172, rimH: 0, iceR: 0, stormMin: 46, city: CITY, rivals: 7, hard: 1, drifts: [],
+  id: 'city', name: 'Центр Нововолинська', full: 'Центр Нововолинська', cx: 72, cz: 2, flatR: 120, wallR: 120, outR: 172, rimH: 0, iceR: 0, stormMin: 46, city: null, rivals: 7, hard: 1, drifts: [],
   zone: { a: 0x4a5a94, b: 0xc3d0f5, label: 'Гроза ', warn: 'Гроза! Назад до площі', toast: 'Гроза! Тримайтеся площі', feed: 'Гроза звужує місто' },
   group: new THREE.Group()
 };
-{
-  const A = ARENAS.city;
+// where the track wants the things of the arena: the streets north and south of the square move apart, the shops step back
+const townShift = (x, z) => (z < -95 && Math.abs(x) < 46 ? -32 : z < -42 ? -14 : z > 50 ? 6 : 0);
+function planTown(CITY) {
+  const A = ARENAS.city, onTrack = !!CITY.track;
   // --- houses: [x0, x1, z0, z1], height, floors, look. A solid box each; two boxes sharing a corner make an L with one roof
   const house = (x0, x1, z0, z1, fl, kind, tint, more) => { const b = { x0: A.cx + x0, x1: A.cx + x1, z0: A.cz + z0, z1: A.cz + z1, h: fl * 3.3 + 0.7, fl, kind, tint, roof: 'hip', roofBox: null, roofTint: 0x8b8984, ...more }; CITY.blocks.push(b); return b; };
   const both = (fn) => { fn(1); fn(-1); }, flip = (s, a, b) => (s > 0 ? [a, b] : [-b, -a]);
@@ -26,21 +31,26 @@ ARENAS.city = {
     [c, d] = flip(s, 22, 34); house(c, d, 70, 98, 3, s > 0 ? 'brick' : 'stucco', s > 0 ? 0xc06a45 : 0xd8dca4, { roofBox: [c, d, 58, 98] });
   });
   house(-44, 44, -113, -99, 1, 'market', 0xffffff, { h: 4.8, roof: 'flat' }); house(-30, 30, -119.5, -108, 9, 'panel', 0xd9d4ca, { h: 29, roof: 'flat' });  // shops with nine floors above
-  house(-106, -88, 62, 74, 2, 'stucco', 0xf4f2ec); house(-76, -46, 98, 110, 3, 'brick', 0xb9633f); house(-112, -104, 84, 108, 1, 'garage', 0xc9c4bb, { h: 3, roof: 'flat' });
-  house(-112, -98, -14, 0, 2, 'stucco', 0xf3f1ee, { roofTint: 0x3c4356 });                                                 // the house in the park
+  house(...(onTrack ? [-128, -110] : [-106, -88]), 62, 74, 2, 'stucco', 0xf4f2ec); house(-76, -46, 98, 110, 3, 'brick', 0xb9633f); house(...(onTrack ? [-122, -114] : [-112, -104]), 84, 108, 1, 'garage', 0xc9c4bb, { h: 3, roof: 'flat' });
+  house(...(onTrack ? [-138, -124] : [-112, -98]), -14, 0, 2, 'stucco', 0xf3f1ee, { roofTint: 0x3c4356 });                                                 // the house in the park
   house(78, 110, 20, 32, 3, 'stucco', 0xf3d98b, { shop: 'z1' }); house(76, 96, 60, 72, 3, 'stucco', 0xf0c25a); house(74, 108, 84, 96, 3, 'brick', 0xb8623d);
-  house(82, 94, -34, 6, 3, 'stucco', 0xefeae0); house(48, 84, -72, -60, 3, 'stucco', 0xbcd3a4); house(56, 96, -112, -100, 3, 'stucco', 0xeba9a0); house(99, 111, -84, -44, 3, 'brick', 0xc87650);
-  CITY.blocks.push({ x0: A.cx - 65, x1: A.cx - 60, z0: A.cz - 96, z1: A.cz - 64, h: 3, fl: 0, kind: 'stand' });
+  house(82, 94, onTrack ? -22 : -34, onTrack ? 18 : 6, 3, 'stucco', 0xefeae0); house(48, 84, -72, -60, 3, 'stucco', 0xbcd3a4); house(56, 96, ...(onTrack ? [-134, -122] : [-112, -100]), 3, 'stucco', 0xeba9a0); house(...(onTrack ? [90, 102] : [99, 111]), -84, -44, 3, 'brick', 0xc87650);
+  CITY.blocks.push({ x0: A.cx - 65, x1: A.cx - 60, z0: A.cz - (onTrack ? 83 : 96), z1: A.cz - (onTrack ? 53 : 64), h: 3, fl: 0, kind: 'stand' });
   // --- monuments, the name of the town, gate posts of the park
   const box = (x, z, w, d, h, kind) => CITY.blocks.push({ x0: A.cx + x - w / 2, x1: A.cx + x + w / 2, z0: A.cz + z - d / 2, z1: A.cz + z + d / 2, h, fl: 0, kind });
-  box(0, 2, 3.4, 3.4, 6.5, 'bust'); box(0, -80, 7, 4.4, 13, 'pylon'); box(0, -22.5, 19, 1.2, 2.6, 'letters'); box(-103, 37, 1.6, 1.6, 5, 'gate'); box(-79, 37, 1.6, 1.6, 5, 'gate'); box(52, 34.5, 5, 2.6, 3, 'kiosk'); box(-72, 57, 7, 2, 2.8, 'stop');
+  const bx = onTrack ? 14 : 0; box(bx, 2, 3.4, 3.4, 6.5, 'bust'); box(0, -80, 7, 4.4, 13, 'pylon'); // the monuments stay whole
+  // --- what a hard enough hit breaks: see BREAKS
+  const weak = (x, z, w, d, h, kind, more) => { const b = { x0: A.cx + x - w / 2, x1: A.cx + x + w / 2, z0: A.cz + z - d / 2, z1: A.cz + z + d / 2, h, fl: 0, kind, weak: kind, down: false, ...more }; CITY.blocks.push(b); return b; };
+  const word = 'НОВОВОЛИНСЬК'; for (let i = 0; i < 12; i++) weak((i - 5.5) * 1.62, onTrack ? -59.8 : -22.5, 1.35, 0.8, 2.6, 'letter', { ch: word[i] });
+  const gx = onTrack ? [-109.2, -74.6] : [-103, -79]; for (const x of gx) weak(x, 37, 1.6, 1.6, 5, 'gate');
+  weak(52, onTrack ? 57 : 34.5, 5, 2.6, 3, 'kiosk'); weak(-72, onTrack ? 52 : 57, 7, 2, 2.8, 'stop');
   // --- ground: later ones lie on top. e = ellipse
   const area = (surf, x0, x1, z0, z1, e) => CITY.areas.push({ surf, x0, x1, z0, z1, e: !!e });
   area(LAWN, -118, -66, -31, 34); area(LAWN, -120, -62, -112, -36); area(LAWN, -98, -37, 74, 96); area(LAWN, 37, 72, 74, 118); area(LAWN, 72, 80, -58, 18); area(LAWN, 96, 118, -40, 16); area(LAWN, 50, 96, -58, -38); area(LAWN, -58, -37, -92, -59); area(LAWN, 37, 54, -98, -75);
   area(ASPHALT, -118, -66, -110, -38, true); area(LAWN, -112, -72, -104, -44, true);                                       // running track and field
   area(PAVING, -33, 35, -42, 37); area(PAVING, -22, 22, -99, -42); area(PAVING, -21, 21, 55, 118); area(PAVING, -92, -88, -31, 34); area(PAVING, -118, -66, 12, 16); // square, alley, boulevard, park paths
   area(GRAVEL, -96, -74, 78, 92, true); area(GRAVEL, 48, 70, 102, 116, true);                                              // worn-out yards
-  area(LAWN, -5.5, 5.5, -3.5, 7.5); area(LAWN, -12, 12, -25.5, -19.5);
+  area(LAWN, bx - 5.5, bx + 5.5, -3.5, 7.5); if (!onTrack) area(LAWN, -12, 12, -25.5, -19.5);
   both(s => { let [a, b] = flip(s, 25, 31); area(LAWN, a, b, -27, -8); area(LAWN, a, b, 12, 32); [a, b] = flip(s, 7.5, 14.5); area(LAWN, a, b, -70, -39); [a, b] = flip(s, 6.5, 18.5); area(LAWN, a, b, 60, 112); });
   // --- trees. k: 0 round crown, 1 spruce, 2 bush (soft)
   const tree = (x, z, k, s) => CITY.trees.push({ x: A.cx + x, z: A.cz + z, k, s }), rnd = mulberry32(1950);
@@ -53,17 +63,27 @@ ARENAS.city = {
   const free = (x, z, gap) => CITY.blocks.every(b => x < b.x0 - A.cx - gap || x > b.x1 - A.cx + gap || z < b.z0 - A.cz - gap || z > b.z1 - A.cz + gap) && CITY.trees.every(t => Math.hypot(t.x - A.cx - x, t.z - A.cz - z) > 7.5);
   for (const [n, x0, x1, z0, z1] of [[11, -116, -95, -28, 9], [7, -86, -68, -28, 9], [7, -116, -95, 19, 31], [5, -86, -68, 19, 31], [6, -96, -38, 74, 95], [6, 38, 71, 76, 98], [5, 74, 79, -56, 16], [6, 98, 116, -38, 14], [7, 51, 95, -56, -40], [4, -56, -38, -90, -61], [3, 38, 53, -96, -77], [4, 52, 66, -8, 10]])
     for (let i = 0, k = 0; k < n && i < 200; i++) { const x = lerp(x0, x1, rnd()), z = lerp(z0, z1, rnd()); if (free(x, z, 3.4) && !(Math.abs(z - 86) < 6.5 && x < -40)) { tree(x, z, rnd() < 0.8 ? 0 : 1, 0.85 + rnd() * 0.35); k++; } }
-  for (const t of CITY.trees) if (t.k < 2) CITY.posts.push({ x: t.x, z: t.z, r: t.k ? 0.5 : 0.36, kind: 'tree', h: 6 });
-  // --- street lamps
-  for (const [x, z] of [...[-108, -84, -58, -24, 24, 58, 84, 108].map(x => [x, 37.2]), ...[-96, -70, -40, 40, 70, 96].map(x => [x, 55.2]), [-21, -28], [21, -28], [-21, 10], [21, 10], [-5.8, 78], [5.8, 97], [-6.8, -46], [6.8, -62], [-24, -95], [24, -95], [72, -92], [-58, -60], [66, 36.5]]) { CITY.lamps.push({ x: A.cx + x, z: A.cz + z }); CITY.posts.push({ x: A.cx + x, z: A.cz + z, r: 0.16, kind: 'lamp', h: 7 }); }
-  // --- parked cars (solid) and small things that fly when hit: 0 bench, 1 flower pot, 2 parasol
-  [[-44, 73.5, 1], [-48, 73.5, 1], [-52, 73.5, 1], [-60, 73.5, 1], [40, 74, 1], [44, 74, 1], [52, 74, 1], [-84, 78, 0], [-101, 88, 1], [58, 8, 0], [58, -6, 0], [100, 40.3, 0], [-52, 40.3, 0], [88, 51.7, 0], [-112, 51.7, 0], [-14, -96.6, 0], [14, -96.6, 0], [26, -96.6, 0], [74, 100, 1], [80, 100, 1], [97, -40, 1], [76, -96, 0]].forEach(([x, z, up], i) => {
-    CITY.parked.push({ x: A.cx + x, z: A.cz + z, up, tint: [0xe8ebee, 0xa61f24, 0x23364f, 0x9aa1a8, 0x1e1f22, 0x3a6a4b, 0xd8c9a0][i % 7] }); box(x, z, up ? 1.9 : 4.3, up ? 4.3 : 1.9, 1.5, 'car');
-  });
+    // --- street lamps
+  for (const [x, z] of [...[-108, -84, -58, -24, 24, 58, 84, 108].map(x => [x, 37.2]), ...[-96, -70, -40, 40, 70, 96].map(x => [x, 55.2]), [-21, -28], [21, -28], [-21, 10], [21, 10], [-5.8, 78], [5.8, 97], [-6.8, -46], [6.8, -62], [-24, -95], [24, -95], [72, -92], [-58, -60], [66, 36.5]]) { CITY.lamps.push({ x: A.cx + x, z: A.cz + z, yaw: 0 }); }
+  // --- parked cars, and small things that fly when hit: 0 bench, 1 flower pot, 2 parasol, 3 flower bed (gets flattened)
+  [[-44, 73.5, 1], [-48, 73.5, 1], [-52, 73.5, 1], [-60, 73.5, 1], [40, 74, 1], [44, 74, 1], [52, 74, 1], [-84, 78, 0], [-101, 88, 1], [58, 8, 0], [58, -6, 0], [100, 40.3, 0], [-52, 40.3, 0], [88, 51.7, 0], [-112, 51.7, 0], [-14, -96.6, 0], [14, -96.6, 0], [26, -96.6, 0], [74, 100, 1], [80, 100, 1], [97, -40, 1], [76, -96, 0],
+    [-26, 40.3, 0], [30, 40.3, 0], [60, 51.7, 0], [-30, 51.7, 0], [66, -36, 0], [-50, -39.5, 0], [-28, -96.6, 0], [58, 3, 0]].forEach(([x, z, up], i) => parkCar(CITY, A.cx + x, A.cz + z, up ? (i & 1 ? 0 : Math.PI) : (i & 1 ? 1 : -1) * Math.PI / 2, i));
   const prop = (x, z, k, yaw) => CITY.props.push({ x: A.cx + x, z: A.cz + z, k, yaw: yaw || 0, down: false });
   for (let x = -20; x <= 20; x += 4) if (Math.abs(x) > 3) prop(x, 35, 1);
   both(s => { for (const z of [-6, -1, 5, 10]) prop(s * 22, z, 0, -s * Math.PI / 2); for (const z of [68, 77, 86, 104]) prop(s * 5.4, z, 0, -s * Math.PI / 2); for (const z of [-66, -50]) prop(s * 6.6, z, 0, -s * Math.PI / 2); for (const x of [15, 19]) prop(s * x, -92, 1); });
   for (const [x, z] of [[40, -40], [44, -40], [48, -40], [52, -40], [40, -36.4], [44.5, -36.4], [-94, 5], [-86, 5], [-94, 24], [-86, 24]]) prop(x, z, x < 0 ? 0 : 2, x < 0 ? (x < -90 ? Math.PI / 2 : -Math.PI / 2) : 0);
+  // beds: round the letters and the bust, on the strips beside the square, along the alley and the boulevard
+  for (const z of onTrack ? [] : [-24.4, -20.4]) for (let x = -9.2; x <= 9.3; x += 4.6) prop(x, z, 3);
+  for (const x of [-3.6, 3.6]) prop(bx + x, -1.6, 3, Math.PI / 2);
+  both(s => { for (const z of [-19, -15.5]) prop(s * 28, z, 3); for (const z of [-38.5, -46, -54.5]) prop(s * 11, z, 3, Math.PI / 2); for (const z of [67.8, 77, 86.2, 95.4]) prop(s * 12.5, z, 3, Math.PI / 2); for (const x of [39, 44.5]) prop(s * x, 35.4, 3); });
+  if (onTrack) for (const list of [CITY.blocks, CITY.trees, CITY.lamps, CITY.props, CITY.cars, CITY.areas]) for (const o of list) {
+    const area = list === CITY.areas, box = o.x0 !== undefined, x = box ? (o.x0 + o.x1) / 2 : o.x, z = box ? (o.z0 + o.z1) / 2 : o.z, d = o.weak ? 0 : area ? townShift(x, z) : townShift(x - A.cx, z - A.cz);
+    if (box) { o.z0 += d; o.z1 += d; } else o.z += d; if (o.roofBox) o.roofBox = [o.roofBox[0], o.roofBox[1], o.roofBox[2] + d, o.roofBox[3] + d];
+  }
+  if (onTrack) furnishTrack(CITY); // clears the road and lines it with new things
+  for (const t of CITY.trees) if (t.k < 2) CITY.posts.push(t.post = { x: t.x, z: t.z, r: t.k ? 0.5 : 0.36, kind: 'tree', weak: 'tree', h: 6, it: t, down: false });
+  for (const l of CITY.lamps) CITY.posts.push(l.post = { x: l.x, z: l.z, r: 0.16, kind: 'lamp', weak: 'lamp', h: 7, it: l, down: false });
+  if (onTrack) return CITY;
   // --- ramps
   const ramp = (x, z, d, len, wid, h, kind, mega) => { const yaw = d * deg; return { arena: true, x: A.cx + x, z: A.cz + z, y: 0, len, wid, h, yaw, cos: Math.cos(yaw), sin: Math.sin(yaw), trackIdx: 0, lat: 0, kind, mega }; };
   A.ramps = [ramp(-62, 46, 90, 11, 7, 2.6, 'kick', [9, 5.2]), ramp(62, 46, -90, 11, 7, 2.6, 'kick', [9, 5.2]), ramp(0, -54, 0, 11, 7, 2.5, 'kick', [9, 5.0]), ramp(0, 82, 180, 11, 7.2, 2.6, 'kick', [9, 5.2]),
@@ -71,7 +91,9 @@ ARENAS.city = {
   A.ramps.forEach((r, i) => { r.id = i; r.reach = Math.hypot(r.len, r.wid) / 2; });
   // where everybody starts: the player in front of the square, the others all over town. [x, z, heading in degrees]
   A.spawns = [[0, 46, 180], [-100, 46, 90], [100, 46, -90], [0, -34, 0], [-92, -50, 180], [100, -92, -90], [0, 108, 180], [-44, 86, -90], [74, 10, 180], [-50, -78, 180]];
+  return CITY;
 }
+ARENAS.city.city = CITY; // planned at the end of 29-town-break.js
 
 // ---------------------------------------------------------------------
 //  ground, solid things, and a map of where a car fits
@@ -79,9 +101,9 @@ ARENAS.city = {
 const NAV = { n: 96, cell: 2.5, gap: null, sight: null, surf: null }; // gap: metres from the middle of a cell to the nearest solid thing; sight: 1 = a house in the way
 const navI = (v, c) => clamp(Math.floor((v - c + CITY.half) / NAV.cell), 0, NAV.n - 1), navAt = (x, z) => navI(z, ARENAS.city.cz) * NAV.n + navI(x, ARENAS.city.cx);
 const navX = (k) => ARENAS.city.cx - CITY.half + (k % NAV.n + 0.5) * NAV.cell, navZ = (k) => ARENAS.city.cz - CITY.half + (Math.floor(k / NAV.n) + 0.5) * NAV.cell;
-const NEAR = new Map(), nearKey = (x, z) => (Math.floor(x / 8) + 500) * 1000 + Math.floor(z / 8) + 500; // solid things by 8 m squares
+const nearKey = (x, z) => (Math.floor(x / 8) + 500) * 1000 + Math.floor(z / 8) + 500; // solid things by 8 m squares
 function cityPrepare() {
-  if (CITY.ready) return; CITY.ready = true;
+  CITY = ARENAS.city.city; if (CITY.ready) return; CITY.ready = true;
   const A = ARENAS.city, S = CITY.half * 2;
   // surfaces, a cell per metre
   NAV.surf = new Uint8Array(S * S).fill(ASPHALT);
@@ -89,18 +111,27 @@ function cityPrepare() {
     if (a.e && ((x + 0.5 - (a.x0 + a.x1) / 2) / (a.x1 - a.x0)) ** 2 + ((z + 0.5 - (a.z0 + a.z1) / 2) / (a.z1 - a.z0)) ** 2 > 0.25) continue;
     const i = Math.floor(x + CITY.half), j = Math.floor(z + CITY.half); if (i >= 0 && j >= 0 && i < S && j < S) NAV.surf[j * S + i] = a.surf;
   }
-  // corners of houses that stick out (not hidden inside the next block)
-  for (const b of CITY.blocks) b.corners = [[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]].filter(([x, z]) => !CITY.blocks.some(o => o !== b && x >= o.x0 - 0.01 && x <= o.x1 + 0.01 && z >= o.z0 - 0.01 && z <= o.z1 + 0.01));
-  const reg = (o, x0, x1, z0, z1) => { for (let i = Math.floor((x0 - 3) / 8); i <= Math.floor((x1 + 3) / 8); i++) for (let j = Math.floor((z0 - 3) / 8); j <= Math.floor((z1 + 3) / 8); j++) { const k = (i + 500) * 1000 + j + 500; if (!NEAR.has(k)) NEAR.set(k, []); NEAR.get(k).push(o); } };
-  for (const b of CITY.blocks) reg(b, b.x0, b.x1, b.z0, b.z1); for (const p of CITY.posts) reg(p, p.x - p.r, p.x + p.r, p.z - p.r, p.z + p.r);
+  indexTown(CITY);
   NAV.gap = new Float32Array(NAV.n * NAV.n); NAV.sight = new Uint8Array(NAV.n * NAV.n);
-  for (let k = 0; k < NAV.gap.length; k++) {
-    const x = navX(k), z = navZ(k); let g = CITY.half - Math.max(Math.abs(x - A.cx), Math.abs(z - A.cz));
-    for (const b of CITY.blocks) { const d = Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1)); if (d < g) g = d; if (d < 0.6 && b.h > 2) NAV.sight[k] = 1; }
-    for (const p of CITY.posts) { const d = Math.hypot(p.x - x, p.z - z) - p.r; if (d < g) g = d; if (p.r > 3 && d < 0.6) NAV.sight[k] = 1; }
+  for (let k = 0; k < NAV.gap.length; k++) navCell(k);
+}
+function navCell(k) { // room and sight at one cell
+  { const A = ARENAS.city, x = navX(k), z = navZ(k); NAV.sight[k] = 0; let g = CITY.half - Math.max(Math.abs(x - A.cx), Math.abs(z - A.cz));
+    for (const b of CITY.blocks) { if (b.down) continue; const d = Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1)); if (d < g) g = d; if (d < 0.6 && b.h > 2) NAV.sight[k] = 1; }
+    for (const c of CITY.cars) if (!c.moved) { const d = Math.hypot(c.x - x, c.z - z) - 1.7; if (d < g) g = d; }
+    for (const p of CITY.posts) { if (p.down) continue; const d = Math.hypot(p.x - x, p.z - z) - p.r; if (d < g) g = d; if (p.r > 3 && d < 0.6) NAV.sight[k] = 1; }
     for (const r of A.ramps) { const [lx, lz] = rampLocal(r, x, z), d = Math.hypot(Math.max(0, Math.abs(lx) - r.wid / 2), Math.max(0, Math.abs(lz) - r.len / 2)); if (d < g) g = d; }
     NAV.gap[k] = g;
   }
+}
+// something is gone (or back again): there is more (or less) room around it
+function navRefresh(x, z) { if (MODE !== 'arena' || CITY.track) return; const c = navAt(x, z), a = c % NAV.n, b = Math.floor(c / NAV.n); for (let j = Math.max(0, b - 4); j <= Math.min(NAV.n - 1, b + 4); j++) for (let i = Math.max(0, a - 4); i <= Math.min(NAV.n - 1, a + 4); i++) navCell(j * NAV.n + i); }
+function indexTown(CITY) {
+  // corners of houses that stick out (not hidden inside the next block)
+  for (const b of CITY.blocks) b.corners = [[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]].filter(([x, z]) => !CITY.blocks.some(o => o !== b && !o.weak && x >= o.x0 - 0.01 && x <= o.x1 + 0.01 && z >= o.z0 - 0.01 && z <= o.z1 + 0.01));
+  const reg = (NEAR, o, x0, x1, z0, z1) => { for (let i = Math.floor((x0 - 3) / 8); i <= Math.floor((x1 + 3) / 8); i++) for (let j = Math.floor((z0 - 3) / 8); j <= Math.floor((z1 + 3) / 8); j++) { const k = (i + 500) * 1000 + j + 500; if (!NEAR.has(k)) NEAR.set(k, []); NEAR.get(k).push(o); } };
+  for (const b of CITY.blocks) reg(CITY.near, b, b.x0, b.x1, b.z0, b.z1); for (const p of CITY.posts) reg(CITY.near, p, p.x - p.r, p.x + p.r, p.z - p.r, p.z + p.r);
+  for (const p of CITY.props) reg(CITY.small, p, p.x, p.x, p.z, p.z); for (const t of CITY.trees) if (t.k === 2) reg(CITY.small, t, t.x, t.x, t.z, t.z);
 }
 const CAR_GAP = 1.7; // a cell nearer than this to something solid is closed to the middle of a car
 const cityFree = (x, z, gap) => NAV.gap[navAt(x, z)] >= (gap || CAR_GAP);
@@ -171,14 +202,15 @@ function cityGround(x, z, o) {
   }
   return o;
 }
-const citySolid = (x, z) => (NEAR.get(nearKey(x, z)) || []).some(o => o.r ? Math.hypot(x - o.x, z - o.z) < o.r : x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1);
+const citySolid = (x, z) => (CITY.near.get(nearKey(x, z)) || []).some(o => o.down ? false : o.r ? Math.hypot(x - o.x, z - o.z) < o.r : x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1);
 // houses, trunks and posts against the body of a car; adds to the wall contacts
 function cityContacts(car, n) {
-  const list = NEAR.get(nearKey(car.pos.x, car.pos.z)); if (!list) return n;
+  const list = CITY.near.get(nearKey(car.pos.x, car.pos.z)); if (!list) return n;
   const F = car._F, S = car._S, x = car.pos.x, z = car.pos.z, reach = Math.hypot(car.halfL, car.halfW) + 0.1, mu = WALL.arenaMu;
   for (const o of list) {
-    if (car.pos.y > o.h + 0.6) continue;
-    if (o.r) { if (n < _contacts.length && Math.hypot(o.x - x, o.z - z) < reach + o.r) n = car.postContact(n, o); continue; }
+    if (o.down || car.pos.y > o.h + 0.6) continue;
+    const n0 = n;
+    if (o.r) { if (n < _contacts.length && Math.hypot(o.x - x, o.z - z) < reach + o.r) n = car.postContact(n, o); if (n > n0 && o.weak && breakThrough(car, o, n0, n)) n = n0; continue; }
     if (x < o.x0 - reach || x > o.x1 + reach || z < o.z0 - reach || z > o.z1 + reach) continue;
     for (const [a, b] of WALL_PROBES) {
       const px = x + S.x * a * car.halfW + F.x * b * car.halfL, pz = z + S.z * a * car.halfW + F.z * b * car.halfL;
@@ -192,30 +224,17 @@ function cityContacts(car, n) {
       const a = (cx - x) * S.x + (cz - z) * S.z, b = (cx - x) * F.x + (cz - z) * F.z, pa = car.halfW - Math.abs(a), pb = car.halfL - Math.abs(b); if (pa <= 0 || pb <= 0 || n >= _contacts.length) continue;
       const l = Math.hypot(F.x, F.z) || 1; n = pa < pb ? addContact(n, cx, cz, -Math.sign(a) * F.z / l, Math.sign(a) * F.x / l, pa, mu) : addContact(n, cx, cz, -Math.sign(b) * F.x / l, -Math.sign(b) * F.z / l, pb, mu);
     }
+    if (n > n0 && o.weak && breakThrough(car, o, n0, n)) n = n0;
   }
   return n;
 }
-// benches, pots and parasols: no resistance to speak of, but they fly
-function updateCityProps() {
-  if (!ARENA.city) return;
-  for (const p of CITY.props) { if (p.down) continue; for (const r of allRacers) {
-    if (r.gone || Math.abs(r.pos.x - p.x) > 2.3 || Math.abs(r.pos.z - p.z) > 2.3 || r.pos.y > 2 || r.speed < 1.5) continue;
-    const a = (p.x - r.pos.x) * r._S.x + (p.z - r.pos.z) * r._S.z, b = (p.x - r.pos.x) * r._F.x + (p.z - r.pos.z) * r._F.z; if (Math.abs(a) > r.halfW + 0.35 || Math.abs(b) > r.halfL + 0.35) continue;
-    p.down = true; setProp(p); r.vel.multiplyScalar(0.96); if (r.isPlayer) { audio.playCrash(0.2); STATE.shake = Math.max(STATE.shake, 0.18); }
-    if (CITY.propMesh) spawnDebris(new THREE.Mesh(CITY.propGeo[p.k], CITY.propMat), p.x, 0.6, p.z, r.vel.x * 0.75 + (Math.random() - 0.5) * 5, 4 + Math.random() * 4, r.vel.z * 0.75 + (Math.random() - 0.5) * 5);
-    break;
-  } }
-}
-const _propO = new THREE.Object3D();
-function setProp(p) { if (!CITY.propMesh) return; const o = _propO; o.position.set(p.x, 0, p.z); o.rotation.set(0, p.yaw, 0); o.scale.setScalar(p.down ? 0 : 1); o.updateMatrix(); const m = CITY.propMesh[p.k]; m.setMatrixAt(p.slot, o.matrix); m.instanceMatrix.needsUpdate = true; }
-function resetCityProps() { for (const p of CITY.props) if (p.down) { p.down = false; setProp(p); } }
 function cityMinimap(c) {
   const A = ARENA, H = CITY.half; mmBounds = { minX: A.cx - H, maxX: A.cx + H, minZ: A.cz - H, maxZ: A.cz + H }; mmScale = 276 / (2 * H); mmOX = mmOZ = 12;
   const rect = (a, dx, dz) => { c.beginPath(); if (a.e) c.ellipse(mmX((a.x0 + a.x1) / 2 + dx), mmY((a.z0 + a.z1) / 2 + dz), (a.x1 - a.x0) / 2 * mmScale, (a.z1 - a.z0) / 2 * mmScale, 0, 0, 6.29); else c.rect(mmX(a.x0 + dx), mmY(a.z0 + dz), (a.x1 - a.x0) * mmScale, (a.z1 - a.z0) * mmScale); c.fill(); };
   c.fillStyle = '#525a66'; c.fillRect(12, 12, 276, 276); c.save(); c.beginPath(); c.rect(12, 12, 276, 276); c.clip();
   for (const a of CITY.areas) { c.fillStyle = a.surf === LAWN ? '#4e7a3c' : a.surf === PAVING ? '#8d8a86' : a.surf === GRAVEL ? '#8b7f6c' : '#525a66'; rect(a, A.cx, A.cz); }
   for (const p of CITY.posts) if (p.kind === 'tree') { c.fillStyle = '#35602b'; c.beginPath(); c.arc(mmX(p.x), mmY(p.z), 2.4, 0, 6.29); c.fill(); }
-  c.fillStyle = '#e4ddd0'; for (const b of CITY.blocks) if (b.kind !== 'car') rect(b, 0, 0); for (const p of CITY.posts) if (p.r > 3) { c.beginPath(); c.arc(mmX(p.x), mmY(p.z), p.r * mmScale, 0, 6.29); c.fill(); }
+  c.fillStyle = '#e4ddd0'; for (const b of CITY.blocks) if (!b.weak) rect(b, 0, 0); for (const p of CITY.posts) if (p.r > 3) { c.beginPath(); c.arc(mmX(p.x), mmY(p.z), p.r * mmScale, 0, 6.29); c.fill(); }
   A.ramps.forEach(r => { c.save(); c.translate(mmX(r.x), mmY(r.z)); c.rotate(-r.yaw); c.fillStyle = '#facc15'; c.fillRect(-r.wid * mmScale / 2, -r.len * mmScale / 2, r.wid * mmScale, r.len * mmScale); c.restore(); });
   c.restore(); c.strokeStyle = '#c3cedd'; c.lineWidth = 3; c.strokeRect(12, 12, 276, 276);
 }

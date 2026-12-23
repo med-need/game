@@ -119,7 +119,7 @@ function updatePickups(dt) {
     if (c.vy || c.vx || c.vz) {
       c.vy -= GRAVITY * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
       const g = groundAt(c.x, c.z, c.trackIdx, _gC, c.y); c.trackIdx = g.idx; c.lat = g.lateral;
-      if (ARENA.city && MODE === 'arena' && citySolid(c.x, c.z)) { c.x -= c.vx * dt; c.z -= c.vz * dt; c.vx *= -0.4; c.vz *= -0.4; }
+      if (inTown() && citySolid(c.x, c.z)) { c.x -= c.vx * dt; c.z -= c.vz * dt; c.vx *= -0.4; c.vz *= -0.4; }
       if (c.y < g.h + 1.1) { c.y = g.h + 1.1; c.vy = 0; c.vx *= 0.5; c.vz *= 0.5; if (Math.abs(c.vx) < 0.2) { c.vx = 0; c.vz = 0; } }
     }
     c.mesh.position.set(c.x, c.y + Math.sin(c.bob) * 0.22, c.z); c.mesh.rotation.y += dt * 2.8;
@@ -339,6 +339,7 @@ function buildMinimapBase() {
     const C = TRACK.cut; c.beginPath(); for (let i = 0; i <= C.n; i += 4) { const p = C.points[i]; i ? c.lineTo(mmX(p.x), mmY(p.z)) : c.moveTo(mmX(p.x), mmY(p.z)); }
     c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = 9; c.stroke(); c.strokeStyle = SURF[MUD].color; c.lineWidth = 5; c.stroke();
   }
+  if (TRACK.city) { c.fillStyle = 'rgba(228,221,208,0.5)'; for (const b of TRACK.city.blocks) if (b.fl) c.fillRect(mmX(b.x0), mmY(b.z0), (b.x1 - b.x0) * mmScale, (b.z1 - b.z0) * mmScale); }
   path(); c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = 16; c.lineJoin = 'round'; c.stroke();
   path(); c.strokeStyle = 'rgba(226,240,255,0.85)'; c.lineWidth = 10; c.stroke();
   if (TRACK.map) { // stretches in the colours of their surface
@@ -502,7 +503,7 @@ function buildMenu() {
   sw.querySelectorAll('.sw').forEach(b => b.addEventListener('click', () => { SETTINGS.color = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
   document.querySelectorAll('.mode[data-mode]').forEach(b => b.addEventListener('click', () => { if (careerTab()) closeCareer(b.dataset.mode); else if (b.dataset.mode !== SETTINGS.mode) pickMode(b.dataset.mode); }));
   $('btn-tab-career').addEventListener('click', () => { if (!careerTab()) openCareer(); });
-  $('track-seg').innerHTML = Object.entries(TRACK_DEFS).map(([id, t]) => `<button data-v="${id}">${t.name}</button>`).join('');
+  $('track-seg').innerHTML = Object.entries(TRACK_DEFS).map(([id, t]) => `<button data-v="${id}">${t.name.replace('Крижане Кільце', 'Кільце')}</button>`).join('');
   $('arena-seg').innerHTML = Object.values(ARENAS).reverse().map(a => `<button data-v="${a.id}">${a.name}</button>`).join('');
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.opt;
@@ -593,7 +594,7 @@ function showMenu() {
 //  GAME FLOW
 // =====================================================================
 function clearRaceVisuals() {
-  clearDebris(); resetCityProps(); resetFireLights(); clearSkids(); resetBarrier(); resetReeds(); fxAdd.clear(); fxAlpha.clear();
+  clearDebris(); resetTown(); resetFireLights(); clearSkids(); resetBarrier(); resetReeds(); fxAdd.clear(); fxAlpha.clear();
   $('killfeed').innerHTML = ''; dmgPopups.forEach(p => p.el.remove()); dmgPopups.length = 0;
 }
 // load the track and the field, then the starting grid (races) or straight off (arena)
@@ -681,7 +682,7 @@ function endRace(reason, order, now) {
   $('finish-title').textContent = title; $('finish-reason').textContent = reason;
   $('res-col-time').textContent = MODE === 'arena' ? 'Протримався' : 'Час'; $('res-col-lap').hidden = MODE === 'arena';
   $('results-tbody').innerHTML = came.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td class="pilot">${faceHtml(r.isPlayer ? null : r.profile.id)}${esc(r.profile.name)}</td><td>${raceTime(r)}</td>${MODE === 'arena' ? '' : `<td>${fmtTime(r.bestLap)}</td>`}<td>${r.kos}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
-  $('finish-points').innerHTML = `<b>Ваші очки:</b> ${[['місце', player.ptsFinish], ['KO', player.ptsKO], ['фішки й тарани', player.ptsChips], ['дрифт', player.ptsDrift], ['виживання', player.ptsSurvival]].filter(p => p[1]).map(p => `${p[0]} ${p[1]}`).join(', ') || '0'}.${ko ? '' : ` <b>Перемога за очками:</b> ${sorted[0] === player ? 'ваша' : `${esc(sorted[0].profile.name)}, ви ${pts}-й`}.`}${pupilResult()}`; saveMemo();
+  $('finish-points').innerHTML = `${player.smashed ? `<b>Зруйновано:</b> ${player.smashed}. ` : ''}<b>Ваші очки:</b> ${[['місце', player.ptsFinish], ['KO', player.ptsKO], ['фішки й тарани', player.ptsChips], ['дрифт', player.ptsDrift], ['руйнування', player.smashPts], ['виживання', player.ptsSurvival]].filter(p => p[1]).map(p => `${p[0]} ${p[1]}`).join(', ') || '0'}.${ko ? '' : ` <b>Перемога за очками:</b> ${sorted[0] === player ? 'ваша' : `${esc(sorted[0].profile.name)}, ви ${pts}-й`}.`}${pupilResult()}`; saveMemo();
   $('btn-rematch').textContent = 'Реванш'; $('btn-finish-menu').textContent = 'Меню'; $('btn-finish-menu').hidden = false; $('career-result').hidden = true;
   $('finish-modal').classList.toggle('career-m', !!RUN);
   finishArt(won ? 'win' : player.alive || player.dropped ? '' : 'wreck');
@@ -886,7 +887,7 @@ function simStep(dt) {
   for (const r of allRacers) r.step(dt, canDrive);
   if (racing) watchPlayer(dt);
   resolveCollisions();
-  if (MODE === 'arena') updateCityProps();
+  if (inTown()) updateTown(dt);
   stepDebris(dt);
 }
 let lastTime = performance.now();
@@ -921,10 +922,11 @@ function animateBody(now) {
     fxAdd.update(frameDt); fxAlpha.update(frameDt); updateShockwaves(frameDt); afterFrame();
     if (simActive) { updateHUD(); updatePopupsAndTags(frameDt); updateRecoverButton(frameDt); }
     snowMatFall.uniforms.time.value += frameDt;
-    snowMatFall.uniforms.amount.value = MODE === 'race' && TRACK.season ? 1 - smoothstep(0.15, 0.6, TRACK.season(_camTarget.x, _camTarget.z)) : MODE === 'arena' ? (ARENA.city ? 0 : ARENA.deck ? 0.5 : 1) : 1; // it does not snow in spring, let alone in summer
+    if (inTown()) updateCity(frameDt, focusCar());
+    snowMatFall.uniforms.amount.value = inTown() ? 0 : MODE === 'race' && TRACK.season ? 1 - smoothstep(0.15, 0.6, TRACK.season(_camTarget.x, _camTarget.z)) : MODE === 'arena' ? (ARENA.deck ? 0.5 : 1) : 1; // it does not snow in spring, let alone in summer
     if (MODE === 'arena' && stormMat) {
       stormMat.uniforms.time.value += frameDt; stormMat.uniforms.night.value = currentTod.night ? 1 : 0;
-      updateIronArena(frameDt, focusCar()); updateCity(frameDt, focusCar());
+      updateIronArena(frameDt, focusCar());
       const shrinking = stormOn() && (STATE.phase === 'racing' || STATE.phase === 'finished');
       setStormVisual(STATE.stormR, shrinking ? 1 : 0);
     }
@@ -976,7 +978,7 @@ async function boot() {
 }
 
 // debug / test hooks
-window.__zr = { citySolid, Watcher, Pupil, likely, forgetMemo, get MEMO() { return MEMO; }, set MEMO(m) { MEMO = m; memoRev++; }, get bonuses() { return bonuses; }, get chips() { return chips; },
+window.__zr = { citySolid, get CITY() { return CITY; }, resetTown, Watcher, Pupil, likely, forgetMemo, get MEMO() { return MEMO; }, set MEMO(m) { MEMO = m; memoRev++; }, get bonuses() { return bonuses; }, get chips() { return chips; },
   STATE, SETTINGS, INPUT, get racers() { return allRacers; }, get player() { return player; }, startRace, launchRace, startQuali, openGrid, endRace, showMenu, pickMode, get GRID() { return GRID; }, get QUALI() { return QUALI; }, qualiRun,
   simulate(seconds) { const n = Math.round(seconds / FIXED_DT); for (let i = 0; i < n; i++) { if (STATE.phase === 'countdown') { updateCountdown(FIXED_DT); } simStep(FIXED_DT); updatePickups(FIXED_DT); } },
   get RL() { return RL; }, get TRACK() { return TRACK; }, get TRACK_LENGTH() { return TRACK_LENGTH; }, SURF, roadSurface, queryTrack, get ARENA() { return ARENA; }, ARENAS, setArena, onUpperFloor, groundAt, setMode, setTrack, get mode() { return MODE; },

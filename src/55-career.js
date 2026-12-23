@@ -109,6 +109,7 @@ const EVENTS = [
   { id: 'e13', lg: 1, name: 'Перші проліски', rounds: [race('spring', 3, 'day')], goal: { k: 'drift', v: 200 } },
   { id: 'e15', lg: 1, name: 'Останній іде пішки', field: 7, rounds: [knockoutRound('oval', 'day')], goal: { k: 'pole' } },
   { id: 'e18', lg: 1, name: 'Залізом по залізу', rounds: [arenaRound(3, 'sunset', 'iron')], goal: { k: 'chips', v: 300 } },
+  { id: 'e22', lg: 1, name: 'Головна вулиця', rounds: [race('novo', 3, 'day')], goal: { k: 'smash', v: 25 } },
   { id: 'c2', lg: 1, name: 'Кубок області', rounds: [race('thaw', 2, 'day'), arenaRound(2, 'sunset'), race('ring', 3, 'night')] },
   { id: 'e7', lg: 2, name: 'Болотний марафон', rounds: [race('thaw', 5, 'day')], goal: { k: 'drift', v: 400 } },
   { id: 'e8', lg: 2, name: 'Кільце на витривалість', rounds: [race('ring', 5, 'sunset')], goal: { k: 'ko', v: 1 } },
@@ -129,9 +130,9 @@ const eventById = Object.fromEntries(EVENTS.map(e => [e.id, e]));
 const isCup = (e) => e.rounds.length > 1;
 const PLACE_SHARE = [1, 0.65, 0.45, 0.3, 0.2, 0.12], placeShare = (place) => PLACE_SHARE[place] || 0.08, CUP_POINTS = [10, 7, 5, 3, 2, 1];
 const PRIZE_DIFF = { easy: 0.8, normal: 1, hard: 1.25 };
-const goalText = (g) => ({ hp: `доїхати зі станом від ${g.v}`, drift: `${g.v} очок за дрифт`, chips: `${g.v} очок за фішки й тарани`, ko: g.v === 1 ? 'знищити суперника' : `знищити суперників: ${g.v}`, pole: 'виграти кваліфікацію' })[g.k];
+const goalText = (g) => ({ hp: `доїхати зі станом від ${g.v}`, drift: `${g.v} очок за дрифт`, chips: `${g.v} очок за фішки й тарани`, ko: g.v === 1 ? 'знищити суперника' : `знищити суперників: ${g.v}`, pole: 'виграти кваліфікацію', smash: `зруйнувати в місті: ${g.v}` })[g.k];
 const starGoals = (e) => isCup(e) ? ['підсумкове місце в трійці', 'виграти кубок', 'виграти два заїзди'] : ['місце в трійці', e.rounds[0].rule === 'doom' ? 'вижити до кінця' : e.rounds[0].mode === 'knockout' ? 'лишитися на трасі останнім' : 'перемога за очками', goalText(e.goal)];
-function goalMet(g, r) { return g.k === 'hp' ? r.alive && r.hp >= g.v : g.k === 'drift' ? r.ptsDrift >= g.v : g.k === 'chips' ? r.ptsChips >= g.v : g.k === 'pole' ? !!GRID && GRID.mine > 0 && r.grid === 0 : r.kos >= g.v; }
+function goalMet(g, r) { return g.k === 'hp' ? r.alive && r.hp >= g.v : g.k === 'drift' ? r.ptsDrift >= g.v : g.k === 'chips' ? r.ptsChips >= g.v : g.k === 'smash' ? r.smashed >= g.v : g.k === 'pole' ? !!GRID && GRID.mine > 0 && r.grid === 0 : r.kos >= g.v; }
 
 // ---------- save ----------
 const CAREER_KEY = 'zr3d-career';

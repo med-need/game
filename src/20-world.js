@@ -268,6 +268,18 @@ function ovalPath(cx, cz, half, R, back) {
   line(cx - half, cx - back, cz + R); p.pop();
   return p;
 }
+// a line of straight stretches with rounded corners, [x, z, radius of the corner]; starts and ends in the middle of the first stretch
+function cornerPath(cx, cz, start, pts) {
+  const out = [], n = pts.length, add = (x, z) => out.push([cx + x, 0, cz + z]); let px = start[0], pz = start[1]; add(px, pz);
+  const line = (x, z) => { const d = Math.hypot(x - px, z - pz), k = Math.max(1, Math.round(d / 11)); for (let i = 1; i <= k; i++) add(lerp(px, x, i / k), lerp(pz, z, i / k)); px = x; pz = z; };
+  for (let i = 0; i < n; i++) {
+    const [x, z, r] = pts[i], b = i + 1 < n ? pts[i + 1] : start, l0 = Math.hypot(x - px, z - pz), l1 = Math.hypot(b[0] - x, b[1] - z), ux = (x - px) / l0, uz = (z - pz) / l0, vx = (b[0] - x) / l1, vz = (b[1] - z) / l1;
+    const turn = Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz), cut = r * Math.tan(Math.abs(turn) / 2), s = Math.sign(turn), ox = x - ux * cut - uz * s * r, oz = z - uz * cut + ux * s * r;
+    line(x - ux * cut, z - uz * cut); const a0 = Math.atan2(pz - oz, px - ox), k = Math.max(2, Math.round(Math.abs(turn) * r / 9));
+    for (let j = 1; j <= k; j++) { const a = a0 + turn * j / k; add(ox + Math.cos(a) * r, oz + Math.sin(a) * r); } px = x + vx * cut; pz = z + vz * cut;
+  }
+  line(...start); out.pop(); return out;
+}
 // lapK: what bots really need for a qualifying lap against the estimate of qualiRun; measure it again when a track or the bots change
 const TRACK_DEFS = {
   // winter thaw: every stretch of the road is a different surface
@@ -321,6 +333,14 @@ const TRACK_DEFS = {
     ice: [],
     ramps: [{ trackIdx: 38, lat: 5, len: 11.5, wid: 7.4, h: 2.2 }, { trackIdx: 226, lat: -5, len: 11.5, wid: 7.4, h: 2.2 }, { trackIdx: 252, lat: 5.2, len: 11.5, wid: 7.4, h: 2.4 }]
   },
+  // the arena «Центр Нововолинська» with two streets made wider: boulevard, square, shops, stadium, park. x, z from the middle of the square; the start is on the boulevard, heading north
+  novo: {
+    name: 'Нововолинськ', lapK: 0.935, tension: 0.5,
+    path: cornerPath(72, 2, [0, 118], [[0, 44, 70], [-17, 12, 60], [-17, -42, 27], [150, -42, 30], [150, -114.5, 32], [-92, -114.5, 30], [-92, -62, 80], [-101, -20, 70], [-92, 22, 80], [-92, 102, 80], [-106, 134, 60], [-97, 166, 50], [-97, 196, 28], [0, 196, 30]]),
+    town: (x, z) => { x -= 72; z -= 2; return x < -60 && z > -112 && z < -50 ? TOWN_STADIUM : x < -60 && z >= -50 && z < 36 ? TOWN_PARK : x > -40 && x < 4 && z > -30 && z < 38 ? TOWN_SQUARE : TOWN_STREET; },
+    ice: [],
+    ramps: [{ near: [62, -42], lat: -3, len: 11.5, wid: 7.4, h: 2.3 }, { near: [8, -114.5], lat: 3, len: 11.5, wid: 7.4, h: 2.4 }, { near: [-92, -76], lat: 0, len: 11.5, wid: 7.4, h: 2.4 }, { near: [-92, 78], lat: -2.5, len: 11, wid: 7, h: 2.2 }]
+  },
   ring: {
     name: 'Крижане Кільце', lapK: 0.968, tension: 0.48,
     path: [[0, 0.0, 0], [0, 0.6, -82], [26, 2.6, -142], [88, 5.0, -152], [142, 6.0, -110], [146, 4.2, -30], [110, 2.2, 22], [144, 1.2, 88], [114, 2.6, 148], [44, 2.0, 156], [0, 0.4, 106]],
@@ -331,7 +351,7 @@ const TRACK_DEFS = {
 };
 function makeTrack(id) {
   const def = TRACK_DEFS[id], curve = new THREE.CatmullRomCurve3(def.path.map(p => new THREE.Vector3(p[0], p[1], p[2])), true, 'catmullrom', def.tension);
-  const t = { id, name: def.name, thaw: !!def.thaw, season: def.season || null, cut: null, grid: def.grid || 0, tilt: null, length: curve.getLength(), points: [], tangents: [], rights: [], ice: def.ice, signs: (def.signs || []).map(([surf, at]) => ({ surf, at })), group: new THREE.Group(), built: false, line: null, map: null };
+  const t = { id, name: def.name, thaw: !!def.thaw, season: def.season || null, cut: null, town: null, city: null, grid: def.grid || 0, tilt: null, length: curve.getLength(), points: [], tangents: [], rights: [], ice: def.ice, signs: (def.signs || []).map(([surf, at]) => ({ surf, at })), group: new THREE.Group(), built: false, line: null, map: null };
   t.sampleLen = t.length / TRACK_SAMPLES;
   for (let i = 0; i < TRACK_SAMPLES; i++) {
     const p = curve.getPointAt(i / TRACK_SAMPLES), g = curve.getTangentAt(i / TRACK_SAMPLES), h = new THREE.Vector3(g.x, 0, g.z).normalize();
@@ -345,7 +365,9 @@ function makeTrack(id) {
     const mean = turn.map((_, i) => { let s = 0; for (let d = -W; d <= W; d++) s += turn[idxWrap(i + d)] * (1 + Math.cos(d / (W + 1) * Math.PI)); return s; }), top = Math.max(...mean);
     t.tilt = Float32Array.from(mean, (v) => def.tilt * clamp(v / top, 0, 1));
   }
+  if (def.town) t.town = t.points.map(p => def.town(p.x, p.z));
   t.ramps = def.ramps.map(sp => {
+    if (sp.near) { let b = 0, bd = 1e9; t.points.forEach((p, i) => { const d = Math.hypot(p.x - 72 - sp.near[0], p.z - 2 - sp.near[1]); if (d < bd) { bd = d; b = i; } }); sp = { ...sp, trackIdx: b }; }
     const p = t.points[sp.trackIdx], g = t.tangents[sp.trackIdx], r = t.rights[sp.trackIdx], yaw = Math.atan2(g.x, g.z);
     return { ...sp, x: p.x + r.x * sp.lat, z: p.z + r.z * sp.lat, y: p.y, yaw, cos: Math.cos(yaw), sin: Math.sin(yaw) };
   });
@@ -480,7 +502,7 @@ function gridSlot(id) {
   const row = Math.floor(id / 3), col = id % 3; return { idx: idxWrap(-6 - row * 6 - (col === 1 ? 2 : 0)), lat: (col - 1) * 5.6 };
 }
 function bankProfile(a) { // a = metres beyond road edge
-  if (a <= 0) return 0;
+  if (a <= 0 || TRACK.town) return 0; // in the town the pavement is level with the road
   if (a <= 3.4) return 0.6 * smoothstep(0, 3.4, a);
   return 0.6 + 1.0 * smoothstep(3.4, 9, a);
 }
@@ -519,7 +541,7 @@ function groundAt(x, z, hint, out, y) {
   o.surf = 0; o.rampIdx = -1; o.lateral = q.lateral; o.s = q.s; o.idx = q.idx;
   const cg = TRACK.cut && (q.cut || a > 0) ? cutGround(x, z, hint) : null;
   if (cg) { h = cg.h; o.surf = cg.surf; o.edge = cg.edge; }
-  else if (a > 0) { h += bankProfile(a); o.surf = BANK; o.edge = clamp(a / 3.4, 0, 1); }
+  else if (a > 0 && !TRACK.town) { h += bankProfile(a); o.surf = BANK; o.edge = clamp(a / 3.4, 0, 1); }
   else o.surf = roadSurface(q.s, q.lateral);
   if (o.surf === BANK && TRACK.season && TRACK.season(x, z) > 0.5) o.surf = GRASS;
   for (let i = 0; i < RAMPS.length; i++) {
@@ -615,7 +637,7 @@ function buildSnowRoad() {
 }
 
 function buildTrack() {
-  if (TRACK.map) buildSurfaceRoad(); else buildSnowRoad();
+  if (TRACK.town) buildTownRoad(); else if (TRACK.map) buildSurfaceRoad(); else buildSnowRoad();
 
   // snow banks on both sides (physics bank + visual berm, meeting the terrain)
   const bankA = [0, 0.6, 1.4, 2.3, 3.4, 4.6, 6.2, 8.0, 10.5];
@@ -630,7 +652,7 @@ function buildTrack() {
   };
   const uvb = (k, c, L) => [L * 0.25, k * SAMPLE_LEN * 0.25];
   const bankMat = TRACK.map ? snowMat.clone() : snowMat; if (TRACK.map) bankMat.vertexColors = true;
-  for (const lats of [latsL, latsR]) {
+  if (!TRACK.town) for (const lats of [latsL, latsR]) {
     const g = trackRibbon(0, TRACK_SAMPLES, lats, hfn, uvb, 1, TRACK.map ? bankTint : null);
     const m = new THREE.Mesh(g, bankMat); m.receiveShadow = true; scene.add(m);
   }
@@ -703,11 +725,12 @@ function buildBarriersAndPoles() {
   const bGeo = new THREE.BoxGeometry(0.7, 0.95, SAMPLE_LEN * 2 * 0.94);
   const bMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.0 });
   const im = new THREE.InstancedMesh(bGeo, bMat, blocks.length);
-  const o = new THREE.Object3D(), cRed = new THREE.Color(TRACK.grid ? 0x1f5fbf : TRACK.thaw || TRACK.season ? 0xf2a516 : 0xd9262b), cWhite = new THREE.Color(0xf4f6f8);
+  const o = new THREE.Object3D(), cRed = new THREE.Color(TRACK.grid || TRACK.town ? 0x1f5fbf : TRACK.thaw || TRACK.season ? 0xf2a516 : 0xd9262b), cWhite = new THREE.Color(TRACK.town ? 0xffd43b : 0xf4f6f8);
   blocks.forEach((b, i) => { o.position.set(b.x, b.y + 0.42, b.z); o.rotation.set(0, b.yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, b.c ? cRed : cWhite); });
   im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
   TRACK.barrier = { im, blocks, slots, moving: new Set() };
 
+  if (TRACK.town) return;
   // snow poles with reflective tips behind barrier
   const poles = [];
   for (let i = 0; i < TRACK_SAMPLES; i += 8) for (const side of [-1, 1]) {
@@ -859,10 +882,10 @@ function getSponsorMats() {
 function buildSponsorBoards() {
   const mats = getSponsorMats(), pole = new THREE.MeshStandardMaterial({ color: 0x2a3550, roughness: 0.5, metalness: 0.6 });
   const poleG = new THREE.CylinderGeometry(0.12, 0.12, 4, 6), panelG = new THREE.BoxGeometry(7.2, 2.4, 0.16);
-  const busy = (i) => TRACK.signs.some(s => Math.abs(idxWrap(s.at - i + 240) - 240) < 7) || Math.abs((i - 10) % 34) < 4 || Math.abs((i - 10) % 34) > 30 || i < 30 || i > 470;
+  const busy = (i) => TRACK.signs.some(s => Math.abs(idxWrap(s.at - i + 240) - 240) < 7) || Math.abs((i - 10) % 34) < 4 || Math.abs((i - 10) % 34) > 30 || i < 30 || i > 470, taken = (i, L) => TRACK.town && townBusy(trackPoints[i].x + trackRights[i].x * L, trackPoints[i].z + trackRights[i].z * L, 5);
   for (let n = 0; n < 9; n++) {
-    let i = 34 + n * 49; while (busy(i)) i++;
-    const p = trackPoints[i], r = trackRights[i], t = trackTangents[i], out = BARRIER_LAT + 5.8; let side = n % 2 && !TRACK.grid ? 1 : -1;
+    const out = BARRIER_LAT + (TRACK.town ? 3.4 : 5.8); let i = 34 + n * 49, side = n % 2 && !TRACK.grid ? 1 : -1; while (i < TRACK_SAMPLES - 1 && (busy(i) || taken(i, side * out))) i++; if (busy(i) || taken(i, side * out)) continue;
+    const p = trackPoints[i], r = trackRights[i], t = trackTangents[i];
     if (inCut(p.x + r.x * side * out, p.z + r.z * side * out, 7)) side = -side;
     const L = side * out, g = new THREE.Group();
     g.position.set(p.x + r.x * L, p.y + liftAt(i, L) + bankProfile(out - HALF_ROAD), p.z + r.z * L);
@@ -1103,6 +1126,11 @@ function setNightProps(night) {
 function buildTrackWorld() {
   if (TRACK.built) return;
   TRACK.built = true;
+  if (TRACK.town) {
+    CITY = TRACK.city = planTown(newTown(TRACK)); indexTown(CITY);
+    captureInto(TRACK.group, () => { buildCity(); buildTrack(); buildBarriersAndPoles(); buildGrandstand(idxWrap(-12)); buildRampMeshes(RAMPS); buildSponsorBoards(); });
+    raceGroup.add(TRACK.group); return;
+  }
   captureInto(TRACK.group, () => {
     buildTerrain();
     buildTrack();
@@ -1125,4 +1153,5 @@ function buildWorld() {
   scene.add(arenaGroup); useArena(SETTINGS.arena);
   applyWorldVisibility();
 }
-function applyWorldVisibility() { raceGroup.visible = MODE === 'race'; for (const id in TRACKS) TRACKS[id].group.visible = TRACKS[id] === TRACK; arenaGroup.visible = MODE === 'arena'; mountains.visible = !(MODE === 'arena' && ARENA.city); for (const id in ARENAS) ARENAS[id].group.visible = ARENAS[id] === ARENA; }
+const inTown = () => !!(MODE === 'arena' ? ARENA.city : TRACK.town);
+function applyWorldVisibility() { CITY = (MODE === 'race' ? TRACK.city : ARENA.city) || CITY; raceGroup.visible = MODE === 'race'; for (const id in TRACKS) TRACKS[id].group.visible = TRACKS[id] === TRACK; arenaGroup.visible = MODE === 'arena'; mountains.visible = !inTown(); for (const id in ARENAS) ARENAS[id].group.visible = ARENAS[id] === ARENA; }
