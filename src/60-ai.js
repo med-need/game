@@ -131,7 +131,7 @@ class BotBrain {
       if (this.viaCut && !car.onCut && da < -(C.in * C.step + 25)) this.viaCut = false;
       if (car.onCut || (this.viaCut && da < 60)) return this.driveCut(dt, da);
     }
-    const look = Math.round(clamp(7 + v * 0.42, 8, 28) / SAMPLE_LEN);
+    const look = Math.round((this.pupil && this.pupil.bins ? clamp(6 + v * 0.3, 8, 20) : clamp(7 + v * 0.42, 8, 28)) / SAMPLE_LEN);
     const lookIdx = idxWrap(car.trackIdx + look);
     let desired = this.line.off[lookIdx];
     let attackTarget = null;
@@ -199,7 +199,8 @@ class BotBrain {
 
     // ---- steering: pure pursuit on the planned lane ----
     const p = trackPoints[lookIdx], r = trackRights[lookIdx];
-    return this.follow(dt, p.x + r.x * this.plannedLane, p.z + r.z * this.plannedLane, vt, this.line.vmax[idxWrap(car.trackIdx + Math.round(60 / SAMPLE_LEN))], attackTarget);
+    const lane = this.pupil ? this.pupil.trim(this.plannedLane, this.plannedLane - this.line.off[lookIdx]) : this.plannedLane;
+    return this.follow(dt, p.x + r.x * lane, p.z + r.z * lane, vt, this.line.vmax[idxWrap(car.trackIdx + Math.round(60 / SAMPLE_LEN))], attackTarget);
   }
 
   // the bog road: approach lane, then its centre line, then back onto the racing line
@@ -281,7 +282,7 @@ class BotBrain {
     if (car.superLeft > 0) { if (Math.abs(alpha) > 0.25 || v > vt + 1) this.rest = 0.9; turbo = this.rest <= 0; } // once lit, let it burn, off for a bend and on again after it
     else if (car.superReady()) turbo = throttle > 0.9 && Math.abs(alpha) < 0.12 && ahead > v + 3 && v > 12; // a full supernitro waits for a straight
 
-    if (this.pupil && !car.superReady()) { const b = this.pupil.bin(2); if (b) turbo = b[4] > 0.15 ? turbo || car.turbo > 10 && Math.abs(alpha) < 0.2 && brake === 0 : turbo && (b[4] > 0.06 || !!attackTarget); if (turbo) throttle = 1; } // nitro where the player burns it
+    if (this.pupil && !car.superReady()) { const b = this.pupil.bin(2); if (b) turbo = b[4] > 0.15 ? turbo || car.turbo > 10 && Math.abs(alpha) < 0.35 && brake === 0 : turbo && (b[4] > 0.06 || !!attackTarget); if (turbo) throttle = 1; } // nitro where the player burns it
 
     // ---- stuck / wrong way recovery ----
     const along = F.x * car.trackTx + F.z * car.trackTz;

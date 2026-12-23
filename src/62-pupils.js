@@ -137,11 +137,17 @@ class Pupil {
       const f = (i + 0.5) / BIN - 0.5, k = Math.floor(f), a = at(k), b = at(k + 1), t = f - k; if (!a && !b) continue;
       const p = a || b, q = b || a, w = a && b ? 1 : a ? 1 - t : t, mix = (j) => lerp(p[j], q[j], t);
       off[i] = lerp(RL.off[i], clamp(mix(1), -lim, lim), w);
-      const free = 1.15 - 0.15 * Math.min(1, mix(3) * 2); // on the gas the target may run ahead, where the player braked it is their speed
+      const free = 1.08 - 0.08 * Math.min(1, mix(3) * 2); // on the gas the target may run ahead, where the player braked it is their speed
       vmax[i] = lerp(RL.vmax[i], clamp(mix(2) * free * pace, RL.vmax[i] * 0.7, RL.vmax[i] * FAST), w);
     }
     for (let n = 0; n < 4; n++) { const c = Float32Array.from(off); for (let i = 0; i < N; i++) off[i] = (c[idxWrap(i - 2)] + c[i] * 2 + c[idxWrap(i + 2)]) / 4; }
     this.line = { off, vmax, curv: RL.curv }; this.bins = m.bins; this.cut = TRACK.cut && m.cut[0] ? m.cut[1] / m.cut[0] : -1;
+  }
+  // aiming at a point ahead cuts the corners, so a pupil also corrects by how far it is off the line right now. aside: metres it means to be off it (overtaking, a chip)
+  trim(lane, aside) {
+    const car = this.brain.car; if (!this.bins || car.speed < 12) return lane;
+    for (const r of RAMPS) { const ds = this.brain.dsTo(r.trackIdx); if (ds > -10 && ds < 60) return lane; } // a ramp has solid sides: no leaning towards it
+    const lim = HALF_ROAD - 2.4; return clamp(lane + clamp(this.line.off[car.trackIdx] + aside - car.lateral, -8, 8) * 0.7, -lim, lim);
   }
   bin(ahead) { return this.bins && this.bins[Math.floor(idxWrap(this.brain.car.trackIdx + ahead) / BIN)] || null; }
   bendTaste() { let most = -1; for (let i = 0; i <= 16; i += BIN) { const b = this.bin(i); if (b) most = Math.max(most, b[5]); } return most < 0 ? driftTaste(this.own) : most > 0.3 ? 0.95 : most * 2; }
