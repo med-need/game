@@ -96,15 +96,18 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #hud-lb{width:142px;padding:4px 0;font-size:12px}
 .lb{display:flex;justify-content:space-between;padding:1px 8px;font-weight:500;color:var(--mut)}
 .lb.me{color:var(--txt);font-weight:800;background:var(--raise)}
+.lb.risk{color:#fff;background:rgba(200,40,40,.75)}.lb.risk:not(.risk+.risk){box-shadow:0 -2px 0 #fff}
 .lb.dead span:first-child{text-decoration:line-through;opacity:.6}
 #active-bonuses{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
 .bonus-pill{padding:2px 7px;border-radius:4px;font-size:12px;font-weight:700;color:var(--ink)}
 #killfeed{display:flex;flex-direction:column;align-items:flex-end;gap:2px;max-width:250px}
 .kf{padding:1px 7px;border-radius:4px;font-size:12px;background:var(--plate);text-align:right}
-#hud-toast,#storm-warn,#wrong-way,#drift{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:min(80vw,360px);padding:4px 11px;border-radius:5px;font-size:15px;font-weight:700;text-align:center;background:var(--plate)}
+#hud-toast,#storm-warn,#wrong-way,#ko-warn,#delta,#drift{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:min(80vw,360px);padding:4px 11px;border-radius:5px;font-size:15px;font-weight:700;text-align:center;background:var(--plate)}
 #hud-toast{top:22%;opacity:0;transition:opacity .18s}
 #hud-toast.show{opacity:1}
-#storm-warn,#wrong-way{top:29%;display:none;background:var(--bad);animation:blink .6s infinite alternate}
+#storm-warn,#wrong-way,#ko-warn{top:29%;display:none;background:var(--bad);animation:blink .6s infinite alternate}
+#ko-warn{display:block;top:15%}
+#delta{top:15%}#delta b{font-size:22px;font-weight:900;margin-right:4px}
 #drift{top:35%;display:none;background:none;padding:0;font-size:20px;font-weight:900;text-shadow:0 1px 3px rgba(14,26,43,.95),0 0 10px rgba(14,26,43,.6)}
 #drift i{font-style:normal;color:var(--gold)}
 @keyframes blink{to{opacity:.55}}
@@ -160,8 +163,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .modes,.cars,.seg{display:flex;padding:2px;border-radius:6px;background:var(--raise)}
 .modes button,.cars button,.seg button{flex:1;min-height:28px;padding:0 5px;border-radius:4px;font-size:14px;font-weight:600;color:var(--mut);white-space:nowrap}
 .modes .on,.cars .on,.seg .on{background:#fff;color:var(--ink);font-weight:700}
-#track-row{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--mut)}
-#track-row .seg{flex:1}
+#track-row,#cars-row{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--mut)}
+#track-row .seg,#cars-row .seg{flex:1}
+.no-laps .laps-opt{display:none}
 #car-info{margin-top:8px}
 #car-info p{color:var(--mut);margin-bottom:6px}
 .car-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
@@ -330,6 +334,13 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 .results tr.me td{background:var(--raise);font-weight:800}
 .results td.tot{font-weight:800}
 .btns{display:flex;gap:6px}
+html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
+.grid-l{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:3px 6px;flex:0 1 auto;min-height:90px;overflow:auto}
+.grid-l li{display:grid;align-self:start;grid-template-columns:18px 26px 1fr auto;align-items:center;gap:6px;min-width:0;padding:3px 8px 3px 5px;border-radius:4px;background:var(--raise)}
+.grid-l li:nth-child(even){margin-top:9px;margin-bottom:-9px}.grid-l li:last-child{margin-bottom:0}
+.grid-l u{text-decoration:none;text-align:right;color:var(--mut)}.grid-l .face{width:26px;height:26px}
+.grid-l b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.grid-l span{color:var(--mut);font-size:13px}
+.grid-l .me{background:#fff;color:var(--ink)}.grid-l .me u,.grid-l .me span{color:#41536b}
 
 /* ================= COMPACT: phones, tablets, narrow windows (.pt portrait / .ls landscape) ================= */
 .menu-top,.garage,.sheet,.sheet-card{display:contents}
@@ -353,8 +364,8 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 .compact #killfeed{max-width:42vw}
 .compact .kf:nth-child(n+3){display:none}
 .compact #hud-toast{font-size:14px}
-.pt #hud-toast{top:max(19%,calc(140px + var(--sat)))}.pt #storm-warn,.pt #wrong-way{top:24%}.pt #drift{top:32%}
-.ls #hud-toast{top:14%;max-width:46vw}.ls #storm-warn,.ls #wrong-way{top:25%}.ls #drift{top:28%}
+.pt #hud-toast{top:max(19%,calc(140px + var(--sat)))}.pt #storm-warn,.pt #wrong-way{top:24%}.pt #ko-warn,.pt #delta{top:26%}.pt #drift{top:32%}
+.ls #hud-toast{top:14%;max-width:46vw}.ls #storm-warn,.ls #wrong-way{top:25%}.ls #ko-warn,.ls #delta{top:calc(8px + var(--sat));max-width:40vw}.ls #drift{top:28%}
 .ls #countdown{top:52%}
 .pt #spectate-bar{flex-wrap:wrap;justify-content:center;padding:8px}.pt #spectate-bar span{width:100%;text-align:center}
 .compact #spectate-bar .hbtn{height:40px}
@@ -380,8 +391,8 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 .compact .modes{background:var(--plate);align-self:stretch}
 .compact .modes button,.compact .cars button{min-height:34px}
 .compact .s-modes{width:100%;max-width:340px}
-.compact #track-row span{display:none}
-.compact #track-row .seg{background:var(--plate)}
+.compact #track-row span{display:none}.compact #cars-row{color:var(--txt)}.compact #cars-row span{padding:4px 7px;border-radius:5px;background:var(--plate)}
+.compact #track-row .seg,.compact #cars-row .seg{background:var(--plate)}
 .compact #surface{min-width:0;padding-left:5px}
 .compact #menu-stage{display:block;flex:1;min-height:0;touch-action:none}
 .compact .swatches{justify-content:space-between;padding:3px 6px}
@@ -414,6 +425,7 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 .ls #finish-modal .modal-card{grid-template-rows:auto auto auto}
 .ls #finish-modal .m-head{grid-area:1/1/3/2}.ls #finish-modal .btns{grid-area:3/1;position:sticky;bottom:-14px;padding:6px 0 14px;margin-bottom:-14px;background:var(--ink)}.ls #finish-modal .results{grid-area:2/2/4/3}
 .ls .r-art{grid-area:1/2;height:104px;margin:0;border-radius:5px}.ls .r-art .cup{width:88px;height:88px;bottom:8px}
+.ls .grid-l{grid-area:1/2/3/3}.ls .grid-l li{padding-top:5px;padding-bottom:5px;grid-template-columns:18px 1fr auto}.ls .grid-l .face{display:none}
 .ls .r-say .face{width:32px;height:32px}
 .ls .modal-card>.opts,.ls .modal-card>.results{grid-area:1/2/3/3;align-self:center}
 @media (max-width:349px){.results{font-size:13px}.results th{font-size:11px}.results th,.results td{padding-left:2px;padding-right:2px}}
@@ -479,10 +491,12 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
   <div id="hud-toast"></div>
   <div id="drift"></div>
   <div id="wrong-way">Не той напрямок</div>
+  <div id="ko-warn" hidden></div>
+  <div id="delta" hidden></div>
   <div id="storm-warn">Хуртовина! Назад до центру</div>
   <div id="countdown"><div class="plate lights" id="cd-lights"><i></i><i></i><i></i></div><div id="cd-num">3</div></div>
   <div class="plate" id="spectate-bar">
-    <span>Авто знищено</span>
+    <span id="spectate-why">Авто знищено</span>
     <button class="hbtn" id="btn-spec-rematch">Реванш</button>
     <button class="hbtn" id="btn-spec-results">Підсумки</button>
   </div>
@@ -522,9 +536,11 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
       <div class="modes">
         <button class="mode" id="btn-tab-career">Кар'єра</button>
         <button class="mode" data-mode="race">Перегони</button>
+        <button class="mode" data-mode="knockout">Вибування</button>
         <button class="mode" data-mode="arena">Арена</button>
       </div>
       <div id="track-row"><span>Траса</span><div class="seg" id="track-seg" data-opt="track"></div></div>
+      <div id="cars-row"><span>Учасників</span><div class="seg" data-opt="cars"><button data-v="6">6</button><button data-v="8">8</button><button data-v="12">12</button><button data-v="16">16</button></div></div>
     </div>
     <div id="menu-stage"></div>
    </div>
@@ -539,7 +555,7 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
     <div class="sheet-head"><b>Налаштування</b><button class="ghost" id="btn-setup-done">Готово</button></div>
     <div class="opts">
         <label>Складність</label><div class="seg" data-opt="difficulty"><button data-v="easy">Легко</button><button data-v="normal">Норма</button><button data-v="hard">Хардкор</button></div>
-        <label id="laps-label" class="quick-only">Кола</label><div class="seg quick-only" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
+        <label id="laps-label" class="quick-only laps-opt">Кола</label><div class="seg quick-only laps-opt" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
         <label class="quick-only">Час доби</label><div class="seg quick-only" data-opt="tod"><button data-v="day">День</button><button data-v="sunset">Захід</button><button data-v="night">Ніч</button></div>
         <label>Газ</label><div class="seg" data-opt="autoGas"><button data-v="true">Автогаз</button><button data-v="false">Педаль</button></div>
         <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Хрестовина</button><button data-v="stick">Джойстик</button></div>
@@ -550,6 +566,8 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
       <summary>Правила та очки</summary>
       <div class="rules">
         <div><b>Фініш:</b> 1-й +500, 2-й +320, 3-й +200. Лідер кола +50.</div>
+        <div><b>Кваліфікація:</b> швидке коло наодинці перед перегонами. Час визначає місце на старті, є дві спроби. Без неї стартуєте з середини.</div>
+        <div><b>Вибування:</b> перше коло вільне. Далі щокола вилітають двоє останніх, а коли лишається четверо, то один. Перемагає останній на трасі.</div>
         <div><b>Знищення суперника:</b> +250, ще +20 до стану та +50% турбо.</div>
         <div><b>Дрифт:</b> до +150 за занос. Що довше й крутіше, то більше. Удар спалює незараховане.</div>
         <div><b>Фішки:</b> +35 на трасі, +80 у повітрі. Таран у бік або ззаду: від +25 до +60.</div>
@@ -588,8 +606,22 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
     <div class="btns">
       <button class="primary" id="btn-resume">Продовжити</button>
       <button class="ghost" id="btn-restart">Заново</button>
+      <button class="ghost" id="btn-to-grid" hidden>До решітки</button>
       <button class="ghost" id="btn-menu">Меню</button>
       <button class="ghost btn-fullscreen compact-only" hidden>Весь екран</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= STARTING GRID ================= -->
+<div class="modal" id="grid-modal">
+  <div class="modal-card">
+    <div class="m-head"><h2>Стартова решітка</h2><p class="sub" id="grid-sub"></p></div>
+    <ol class="grid-l results" id="grid-list"></ol>
+    <div class="btns">
+      <button class="primary" id="btn-quali">Кваліфікація</button>
+      <button class="ghost" id="btn-grid-go">Старт</button>
+      <button class="ghost" id="btn-grid-menu">Меню</button>
     </div>
   </div>
 </div>

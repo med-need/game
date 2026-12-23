@@ -84,9 +84,11 @@ const STYLE_NAMES = { 'гонщик': 'швидкісник', 'лихач': 'л�
 const styleName = (r) => STYLE_NAMES[r.style] || (r.f ? { 'мисливець': 'мисливиця', 'блокувальник': 'блокує дорогу', 'каскадер': 'каскадерка' }[r.style] : r.style) || r.style;
 // the five opponents of quick races
 const BOT_PROFILES = ['shtorm', 'vovk', 'skala', 'buran', 'hrizli'].map(id => rivalById[id]);
+const QUICK_ORDER = [...BOT_PROFILES, ...ROSTER.slice().reverse().filter(r => !BOT_PROFILES.includes(r))]; // big fields: the rest join from the top of the league
+const quickField = () => QUICK_ORDER.slice(0, MODE !== 'arena' && TRACK_DEFS[SETTINGS.track] && TRACK_DEFS[SETTINGS.track].grid ? SETTINGS.cars - 1 : 5);
 
 // ---------- events ----------
-// goal: hp / drift / chips / ko at the end of the race. Cups are several races with the same opponents
+// goal: hp / drift / chips / ko at the end of the race, pole = first in qualifying. field: rivals, when not five. Cups are several races with the same opponents
 const LEAGUES = [
   { name: 'Дворова ліга', need: 0, prize: 600, field: [8, 15] },
   { name: 'Обласна ліга', need: 5, prize: 1000, field: [5, 12] },
@@ -94,6 +96,7 @@ const LEAGUES = [
   { name: 'Еліта', need: 22, prize: 2400, field: [0, 6] }
 ];
 const race = (track, laps, tod) => ({ mode: 'race', track, laps, tod });
+const knockoutRound = (track, tod) => ({ mode: 'knockout', track, laps: 3, tod });
 const arenaRound = (min, tod) => ({ mode: 'arena', track: null, laps: min, tod });
 const EVENTS = [
   { id: 'e1', lg: 0, name: 'Перший сніг', rounds: [race('ring', 2, 'day')], goal: { k: 'hp', v: 50 } },
@@ -104,24 +107,27 @@ const EVENTS = [
   { id: 'e5', lg: 1, name: 'Нічне кільце', rounds: [race('ring', 3, 'night')], goal: { k: 'hp', v: 60 } },
   { id: 'e6', lg: 1, name: 'Під прожекторами', rounds: [arenaRound(3, 'night')], goal: { k: 'ko', v: 2 } },
   { id: 'e13', lg: 1, name: 'Перші проліски', rounds: [race('spring', 3, 'day')], goal: { k: 'drift', v: 200 } },
+  { id: 'e15', lg: 1, name: 'Останній іде пішки', field: 7, rounds: [knockoutRound('oval', 'day')], goal: { k: 'pole' } },
   { id: 'c2', lg: 1, name: 'Кубок області', rounds: [race('thaw', 2, 'day'), arenaRound(2, 'sunset'), race('ring', 3, 'night')] },
   { id: 'e7', lg: 2, name: 'Болотний марафон', rounds: [race('thaw', 5, 'day')], goal: { k: 'drift', v: 400 } },
   { id: 'e8', lg: 2, name: 'Кільце на витривалість', rounds: [race('ring', 5, 'sunset')], goal: { k: 'ko', v: 1 } },
   { id: 'e9', lg: 2, name: 'Остання хуртовина', rounds: [arenaRound(3, 'day')], goal: { k: 'ko', v: 2 } },
+  { id: 'e16', lg: 2, name: 'Дванадцять на овалі', field: 11, rounds: [race('oval', 5, 'sunset')], goal: { k: 'pole' } },
   { id: 'c3', lg: 2, name: 'Кубок країни', rounds: [race('spring', 3, 'day'), arenaRound(3, 'night'), race('thaw', 3, 'sunset')] },
   { id: 'e10', lg: 3, name: 'Нічна відлига', rounds: [race('thaw', 3, 'night')], goal: { k: 'hp', v: 60 } },
   { id: 'e11', lg: 3, name: 'Битва чемпіонів', rounds: [arenaRound(5, 'sunset')], goal: { k: 'ko', v: 3 } },
   { id: 'e12', lg: 3, name: 'Чистий лід', rounds: [race('ring', 3, 'day')], goal: { k: 'chips', v: 250 } },
   { id: 'e14', lg: 3, name: 'Прощавай, зимо', rounds: [race('spring', 5, 'sunset')], goal: { k: 'hp', v: 50 } },
+  { id: 'e17', lg: 3, name: 'Лишиться один', field: 15, rounds: [knockoutRound('oval', 'night')], goal: { k: 'ko', v: 1 } },
   { id: 'c4', lg: 3, name: 'Гран-прі Зими', rounds: [race('spring', 3, 'day'), race('thaw', 3, 'sunset'), arenaRound(3, 'night'), race('thaw', 3, 'night')] }
 ];
 const eventById = Object.fromEntries(EVENTS.map(e => [e.id, e]));
 const isCup = (e) => e.rounds.length > 1;
-const PLACE_SHARE = [1, 0.65, 0.45, 0.3, 0.2, 0.12], CUP_POINTS = [10, 7, 5, 3, 2, 1];
+const PLACE_SHARE = [1, 0.65, 0.45, 0.3, 0.2, 0.12], placeShare = (place) => PLACE_SHARE[place] || 0.08, CUP_POINTS = [10, 7, 5, 3, 2, 1];
 const PRIZE_DIFF = { easy: 0.8, normal: 1, hard: 1.25 };
-const goalText = (g) => ({ hp: `доїхати зі станом від ${g.v}`, drift: `${g.v} очок за дрифт`, chips: `${g.v} очок за фішки й тарани`, ko: g.v === 1 ? 'знищити суперника' : `знищити суперників: ${g.v}` })[g.k];
-const starGoals = (e) => isCup(e) ? ['підсумкове місце в трійці', 'виграти кубок', 'виграти два заїзди'] : ['місце в трійці', 'перемога за очками', goalText(e.goal)];
-function goalMet(g, r) { return g.k === 'hp' ? r.alive && r.hp >= g.v : g.k === 'drift' ? r.ptsDrift >= g.v : g.k === 'chips' ? r.ptsChips >= g.v : r.kos >= g.v; }
+const goalText = (g) => ({ hp: `доїхати зі станом від ${g.v}`, drift: `${g.v} очок за дрифт`, chips: `${g.v} очок за фішки й тарани`, ko: g.v === 1 ? 'знищити суперника' : `знищити суперників: ${g.v}`, pole: 'виграти кваліфікацію' })[g.k];
+const starGoals = (e) => isCup(e) ? ['підсумкове місце в трійці', 'виграти кубок', 'виграти два заїзди'] : ['місце в трійці', e.rounds[0].mode === 'knockout' ? 'лишитися на трасі останнім' : 'перемога за очками', goalText(e.goal)];
+function goalMet(g, r) { return g.k === 'hp' ? r.alive && r.hp >= g.v : g.k === 'drift' ? r.ptsDrift >= g.v : g.k === 'chips' ? r.ptsChips >= g.v : g.k === 'pole' ? !!GRID && GRID.mine > 0 && r.grid === 0 : r.kos >= g.v; }
 
 // ---------- save ----------
 const CAREER_KEY = 'zr3d-career';
@@ -177,12 +183,12 @@ const strHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) 
 // who comes to an event: drivers from its part of the table, new ones every week; a sworn enemy never misses a chance
 function eventField(e) {
   if (CAREER.cup && CAREER.cup.id === e.id) return CAREER.cup.field;
-  const rnd = mulberry32(strHash(e.id) + CAREER.week * 7919), [a, b] = LEAGUES[e.lg].field;
+  const rnd = mulberry32(strHash(e.id) + CAREER.week * 7919), n = e.field || 5; let [a, b] = LEAGUES[e.lg].field; while (b - a < n) { a = Math.max(0, a - 1); b = Math.min(ROSTER.length, b + 1); }
   const order = standings().filter(s => s.id).map(s => s.id), pool = order.slice(a, b);
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  const field = pool.slice(0, 5);
+  const field = pool.slice(0, n);
   const enemy = order.slice(Math.max(0, a - 2), b + 2).filter(id => CAREER.rivals[id].feel <= -40).sort((x, y) => CAREER.rivals[x].feel - CAREER.rivals[y].feel)[0];
-  if (enemy && !field.includes(enemy)) field[4] = enemy;
+  if (enemy && !field.includes(enemy)) field[n - 1] = enemy;
   return field.sort((x, y) => CAREER.rivals[y].rating - CAREER.rivals[x].rating);
 }
 const attitude = (f) => f <= -40 ? 'хоче реваншу' : f <= -15 ? 'точить на вас зуб' : f >= 25 ? 'поважає вас' : '';
@@ -204,7 +210,7 @@ function eloDeltas(order, k) { // order: [{ rating }] from first to last
   return order.map((a, i) => order.reduce((s, b, j) => i === j ? s : s + ((i < j ? 1 : 0) - expected(a.rating, b.rating)), 0) * k);
 }
 const gauss = () => { let s = 0; for (let i = 0; i < 6; i++) s += Math.random(); return (s - 3) / 0.707; };
-const rivalIncome = (rating, place) => Math.round((150 + Math.max(0, rating - 850) * 0.45) * (0.5 + PLACE_SHARE[place]));
+const rivalIncome = (rating, place) => Math.round((150 + Math.max(0, rating - 850) * 0.45) * (0.5 + placeShare(place)));
 function rivalShops(id) {
   const r = rivalById[id], s = CAREER.rivals[id], k = buyOrder(r, s.up);
   if (!k) return;
@@ -245,14 +251,14 @@ function careerFinish(sorted) {
   }
 
   // rating
-  const table = sorted.map(r => ({ id: idOf(r), rating: r.isPlayer ? C.rating : C.rivals[idOf(r)].rating })), d = eloDeltas(table, 1);
+  const table = sorted.map(r => ({ id: idOf(r), rating: r.isPlayer ? C.rating : C.rivals[idOf(r)].rating })), d = eloDeltas(table, 5 / (sorted.length - 1)); // a big field weighs as much as a small one
   table.forEach((x, i) => { if (x.id === null) C.rating = Math.max(100, Math.round(x.rating + d[i] * 13)); else { const s = C.rivals[x.id]; s.rating = Math.round(x.rating + d[i] * 6); s.money += rivalIncome(x.rating, i); } });
 
   // stars and money
   const lg = LEAGUES[e.lg], had = C.stars[e.id] || 0, k = (had ? 0.5 : 1) * PRIZE_DIFF[SETTINGS.difficulty], pay = (label, sum) => { sum = Math.round(sum / 10) * 10; if (sum > 0) { out.money.push([label, sum]); C.money += sum; } };
   let got = 0;
   if (!isCup(e)) {
-    pay('Приз', lg.prize * PLACE_SHARE[place] * k);
+    pay('Приз', lg.prize * placeShare(place) * k);
     got = (place < 3 ? 1 : 0) | (place === 0 ? 2 : 0) | (goalMet(e.goal, me) ? 4 : 0);
   } else {
     if (!C.cup || C.cup.id !== e.id) C.cup = { id: e.id, round: 0, field: sorted.filter(r => !r.isPlayer).map(idOf), pts: {}, wins: 0 };
