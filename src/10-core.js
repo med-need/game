@@ -1,5 +1,5 @@
 // =====================================================================
-//  ЗИМОВЕ РАЛІ 3D 3.4 — КАР'ЄРА, ПЕРЕГОНИ, ВИБУВАННЯ, АРЕНА
+//  ЗИМОВЕ РАЛІ 3D 3.5 — КАР'ЄРА, ПЕРЕГОНИ, ВИБУВАННЯ, АРЕНА, ГРА З ДРУЗЯМИ
 //  Single-file build. Sources live in /src, assembled by tools/build.sh
 // =====================================================================
 import * as THREE from 'three';
@@ -81,7 +81,7 @@ const CONFIG = {
 const autoGasOn = () => (SETTINGS.autoGas === null ? CONFIG.isTouch : SETTINGS.autoGas); // default: on for touch screens
 
 const STATE = {
-  phase: 'boot',            // boot | menu | countdown | racing | finished | paused | grid (starting grid screen)
+  phase: 'boot',            // boot | menu | countdown | racing | finished | paused | grid (starting grid screen) | netwait (online: loading)
   prevPhase: 'menu',
   elapsed: 0, countdown: 0, orbitAngle: 0, shake: 0, accumulator: 0, frame: 0,
   leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0

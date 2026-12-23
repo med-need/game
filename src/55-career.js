@@ -202,7 +202,7 @@ function rivalProfile(id) { const r = rivalById[id], s = CAREER.rivals[id]; retu
 let RUN = null;  // { e, round, spec } while a career race is on
 let HELD = null; // quick-race settings put aside while an event sets its own
 function holdSettings(spec) {
-  if (!HELD) HELD = { track: SETTINGS.track, arena: SETTINGS.arena, laps: SETTINGS.laps, tod: SETTINGS.tod, mode: SETTINGS.mode };
+  if (!HELD) HELD = { track: SETTINGS.track, arena: SETTINGS.arena, laps: SETTINGS.laps, tod: SETTINGS.tod, mode: SETTINGS.mode, difficulty: SETTINGS.difficulty };
   Object.assign(SETTINGS, { track: spec.track || SETTINGS.track, arena: spec.arena || SETTINGS.arena, laps: spec.laps, tod: spec.tod, mode: spec.mode });
 }
 function releaseSettings() { if (HELD) { Object.assign(SETTINGS, HELD); HELD = null; } RUN = null; }

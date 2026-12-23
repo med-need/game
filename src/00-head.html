@@ -186,6 +186,25 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .rules b{color:var(--txt)}
 details summary{cursor:pointer;color:var(--mut)}
 
+/* ---------- room for friends ---------- */
+#btn-net{width:100%;min-height:32px;margin-top:6px;border-radius:6px;background:var(--raise);font-weight:700}
+.compact #btn-net{min-height:36px;background:var(--plate)}
+#net-note{position:fixed;z-index:35;left:50%;top:44%;transform:translateX(-50%);padding:10px 16px;font-size:17px;font-weight:700;text-align:center}
+#net-card{gap:10px}
+#net-card .btns{position:sticky;bottom:-14px;margin-bottom:-14px;padding:6px 0 14px;background:var(--ink)}
+.net-err{padding:8px 10px;border-radius:5px;background:rgba(239,68,68,.18);line-height:1.35}
+.net-code{display:grid;grid-template-columns:1fr auto;gap:8px}
+.net-code input{text-transform:uppercase;letter-spacing:.12em}
+.net-l{list-style:none;display:grid;gap:3px}
+.net-l li{display:grid;grid-template-columns:16px 1fr auto;align-items:center;gap:8px;min-height:32px;padding:0 10px;border-radius:4px;background:var(--raise)}
+.net-l i{width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 1px var(--line)}
+.net-l b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.net-l span{color:var(--mut);font-size:13px}
+.net-l .free{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--mut)}
+.net-side{display:grid;gap:10px;align-content:start}
+.net-side .opts{gap:5px 10px}
+.net-invite{display:flex}.net-invite button{flex:1}
+.primary:disabled{background:var(--raise);color:var(--mut);cursor:default}
+
 /* ---------- career ---------- */
 .career{display:none}
 .tab-career .career{display:flex;flex-direction:column;flex:1;min-height:0;gap:10px}
@@ -427,7 +446,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 .ls .r-art{grid-area:1/2;height:104px;margin:0;border-radius:5px}.ls .r-art .cup{width:88px;height:88px;bottom:8px}
 .ls .grid-l{grid-area:1/2/3/3}.ls .grid-l li{padding-top:5px;padding-bottom:5px;grid-template-columns:18px 1fr auto}.ls .grid-l .face{display:none}
 .ls .r-say .face{width:32px;height:32px}
-.ls .modal-card>.opts,.ls .modal-card>.results{grid-area:1/2/3/3;align-self:center}
+.ls .modal-card>.opts,.ls .modal-card>.results,.ls .modal-card>.net-side{grid-area:1/2/3/3;align-self:center}
 @media (max-width:349px){.results{font-size:13px}.results th{font-size:11px}.results th,.results td{padding-left:2px;padding-right:2px}}
 @media (max-width:600px){.ls .col-lap{display:none}}
 @media (prefers-reduced-motion:reduce){.sheet-card,.r-stars .star,#storm-warn,#wrong-way{animation:none!important}}
@@ -539,6 +558,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
         <button class="mode" data-mode="knockout">Вибування</button>
         <button class="mode" data-mode="arena">Арена</button>
       </div>
+      <button id="btn-net">Грати з друзями онлайн</button>
       <div id="track-row"><span>Траса</span><div class="seg" id="track-seg" data-opt="track"></div></div>
       <div id="arena-row"><span>Арена</span><div class="seg" id="arena-seg" data-opt="arena"></div></div>
       <div id="cars-row"><span>Учасників</span><div class="seg" data-opt="cars"><button data-v="6">6</button><button data-v="8">8</button><button data-v="12">12</button><button data-v="16">16</button></div></div>
@@ -569,6 +589,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
         <div><b>Фініш:</b> 1-й +500, 2-й +320, 3-й +200. Лідер кола +50.</div>
         <div><b>Кваліфікація:</b> швидке коло наодинці перед перегонами. Час визначає місце на старті, є дві спроби. Без неї стартуєте з середини.</div>
         <div><b>Вибування:</b> перше коло вільне. Далі щокола вилітають двоє останніх, а коли лишається четверо, то один. Перемагає останній на трасі.</div>
+        <div><b>З друзями онлайн:</b> 2–4 гравці за посиланням і до 4 ботів. Після першого фінішу решта має 30 секунд. Якщо господар закриє гру, кімната зникне.</div>
         <div><b>Знищення суперника:</b> +250, ще +20 до стану та +50% турбо.</div>
         <div><b>Дрифт:</b> до +150 за занос. Що довше й крутіше, то більше. Удар спалює незараховане.</div>
         <div><b>Фішки:</b> +35 на трасі, +80 у повітрі. Таран у бік або ззаду: від +25 до +60.</div>
@@ -614,6 +635,10 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
     </div>
   </div>
 </div>
+
+<!-- ================= ROOM FOR FRIENDS ================= -->
+<div class="modal" id="net-modal"><div class="modal-card" id="net-card"></div></div>
+<div class="plate" id="net-note" hidden></div>
 
 <!-- ================= STARTING GRID ================= -->
 <div class="modal" id="grid-modal">
