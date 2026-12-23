@@ -211,7 +211,7 @@ function setSnowfallCount(n) { snowGeo.setDrawRange(0, Math.min(SNOW_MAX, n)); }
 // =====================================================================
 //  FLYING DEBRIS
 // =====================================================================
-const MAX_DEBRIS = 40;
+const MAX_DEBRIS = 64;
 const debrisList = [];
 const _gD = { h: 0, surf: 0, rampIdx: -1, lateral: 0, s: 0, idx: 0 };
 function spawnDebris(mesh, x, y, z, vx, vy, vz) {

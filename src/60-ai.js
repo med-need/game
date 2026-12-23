@@ -166,6 +166,10 @@ class BotBrain {
         const dl = Math.abs(L - ol);
         if (dl < margin) c += (o.alive ? 40 : 160) * (1 - Math.max(0, ds) / 50) * (1 - dl / margin * 0.6);
       }
+      if (TRACK.city) for (const b of TRACK.city.cars) { // parked cars that stand, or were pushed, on the road
+        if (Math.abs(b.lat) > HALF_ROAD + 1) continue; const ds = this.dsTo(b.trackIdx); if (ds < -2 || ds > 48) continue;
+        const dl = Math.abs(L - b.lat), margin = car.halfW + b.halfW + 0.7; if (dl < margin) c += 90 * (1 - Math.max(0, ds) / 50) * (1 - dl / margin * 0.6);
+      }
       for (const r of RAMPS) {
         if (r === this.takeRamp) continue;
         const ds = this.dsTo(r.trackIdx); if (ds < -r.len * 0.6 - 3 || ds > 55) continue;

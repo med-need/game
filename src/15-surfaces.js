@@ -70,8 +70,12 @@ function maskTexture(data) {
   t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
   return t;
 }
+// a track through a town: [half width of the carriageway, its surface, what lies beside it], by the kind of place
+const TOWN_STREET = 0, TOWN_SQUARE = 1, TOWN_STADIUM = 2, TOWN_PARK = 3;
+const TOWN_LANES = [[8.5, ASPHALT, PAVING], [0, PAVING, PAVING], [9, GRAVEL, LAWN], [7.5, PAVING, LAWN]];
 // surface of the current track at sample position s and lateral offset
 function roadSurface(s, lat) {
+  if (TRACK.town) { const l = TOWN_LANES[TRACK.town[idxWrap(Math.floor(s))]]; return Math.abs(lat) < l[0] ? l[1] : l[2]; }
   if (!TRACK.map) return iceAt(s, lat) ? ICE : SNOW;
   const r = Math.floor(s / TRACK_SAMPLES * MAP_H) % MAP_H, c = clamp(Math.floor((lat / ROAD_WIDTH + 0.5) * MAP_W), 0, MAP_W - 1);
   return TRACK.map.ids[r * MAP_W + c];
