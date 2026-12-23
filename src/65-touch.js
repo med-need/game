@@ -117,4 +117,4 @@ function toggleFullscreen() {
   } catch (e) {}
 }
 document.querySelectorAll('.btn-fullscreen').forEach(b => { b.hidden = !fsSupported; b.addEventListener('click', toggleFullscreen); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && (STATE.phase === 'racing' || STATE.phase === 'countdown')) togglePause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !NET.race && (STATE.phase === 'racing' || STATE.phase === 'countdown')) togglePause(); });

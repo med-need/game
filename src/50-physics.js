@@ -157,7 +157,7 @@ class Racer {
         this.updateDrift(INPUT.handbrake, steerIn);
         handbrake = INPUT.handbrake && !this.drifting; // in a slide the drift model replaces the locked rear axle
         // the slide keeps some power on by itself, so one thumb can go from gas to handbrake
-        throttle = handbrake ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
+        throttle = handbrake ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake && !document.hidden ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
         if (INPUT.boost && (throttle === 0 || brake || this.turbo <= 3)) INPUT.boost = false;
         wantTurbo = INPUT.turbo || INPUT.boost;
       } else if (this.brain) {
@@ -219,6 +219,7 @@ class Racer {
   // ---------------- physics step ----------------
   step(dt, canDrive) {
     if (this.gone) return;
+    if (this.remote) return this.netStep(dt);
     if (!this.alive && clearsWrecks() && (this.wreckTime += dt) > 6) return this.vanish(); // on a fast track wrecks are towed away
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
     if (this.armorTimer > 0) this.armorTimer = Math.max(0, this.armorTimer - dt);
@@ -758,6 +759,7 @@ class Racer {
     const lapTime = STATE.elapsed - this.lapStart; this.lapStart = STATE.elapsed;
     this.lastLap = lapTime; if (!this.bestLap || lapTime < this.bestLap) { this.bestLap = lapTime; if (this.isPlayer && this.lap >= 1) showToast(`Коло ${fmtTime(lapTime)}`, 'good'); }
     this.lap++; this.maxIdxThisLap = 0;
+    if (NET.race) return netLapDone(this);
     if (this.lap <= raceLaps() && !STATE.lapLeaderAwarded[this.lap]) {
       STATE.lapLeaderAwarded[this.lap] = true; this.ptsFinish += PTS.lapLeader;
       addKillfeed(`${this.profile.name}: лідер кола (+${PTS.lapLeader})`, 'gold');
@@ -793,28 +795,37 @@ class Racer {
     mesh.visible = false;
   }
   applyDamage(zone, rawAmount, attacker, worldPoint, silent) {
+    if (this.remote) return this.alive ? rawAmount / this.cls.armor * (this.armorTimer > 0 ? 0.25 : 1) : 0; // its own browser decides, this is only the number to show
     if (rawAmount > 6 && !silent) this.resetDriftScore();
     if (!this.alive || !Number.isFinite(rawAmount) || rawAmount <= 0.1) return 0;
     let dmg = rawAmount / this.cls.armor;
-    if (this.isPlayer && attacker && !attacker.isPlayer) dmg *= DIFFICULTY[SETTINGS.difficulty].dmgToPlayer;
+    if (this.isPlayer && attacker && !attacker.isPlayer && !attacker.human) dmg *= DIFFICULTY[SETTINGS.difficulty].dmgToPlayer;
     if (this.armorTimer > 0) {
       dmg *= 0.25;
       if (this.isPlayer && rawAmount > 4) { triggerHitFlash(true); spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, 'Броня', '#38bdf8'); }
     } else if (this.isPlayer && dmg > 4 && !silent) triggerHitFlash(false);
     if (attacker && attacker !== this) { this.lastHitBy = attacker; this.lastHitTime = STATE.elapsed; if (this.brain) this.brain.onHit(attacker, dmg); this.tookFrom[attacker.id] = (this.tookFrom[attacker.id] || 0) + dmg; if (attacker.isPlayer && dmg > 7) rivalSays(this, 'hit'); }
-    this.zones[zone] = Math.max(0, this.zones[zone] - dmg * 1.45);
     this.hp = Math.max(0, this.hp - dmg);
-    // visible dents
-    if (worldPoint && dmg > 2) {
-      this.worldToLocalPoint(worldPoint, _t1); _t1.y += COM_H; _t1.divideScalar(this.cls.scale);
-      _t2.set(-_t1.x, 0, -_t1.z).normalize();
-      dentBody(this.model, _t1, _t2, 0.9 + dmg * 0.02, Math.min(0.32, dmg * 0.012));
-    }
+    const at = worldPoint && dmg > 2 ? this.worldToLocalPoint(worldPoint, new THREE.Vector3()) : null;
+    if (NET.race) emit({ k: 'dmg', i: this.nid, z: zone, d: dmg, at: at && at.toArray(), by: attacker ? attacker.nid : -1 });
     // knock chips loose
     if (rawAmount > 14 && this.ptsChips >= PTS.chip) {
       const drop = rawAmount > 24 && this.ptsChips >= PTS.chip * 2 ? 2 : 1;
       this.ptsChips = Math.max(0, this.ptsChips - drop * PTS.chip);
       for (let k = 0; k < drop; k++) spawnChip(this.pos.x, this.pos.y + 1.2, this.pos.z, PTS.chip, this.trackIdx, 0, true, false);
+      if (NET.race) for (const c of chips.slice(-drop)) { c.uid = `${this.nid}-${NET.race.uid++}`; emit({ k: 'drop', i: this.nid, u: c.uid, x: c.x, y: c.y, z: c.z, vx: c.vx, vz: c.vz }); }
+    }
+    this.showDamage(zone, dmg, at);
+    if (this.hp <= 0) this.eliminate(attacker);
+    return dmg;
+  }
+  // dents, lost parts and worn paint; at = local point of the hit
+  showDamage(zone, dmg, at) {
+    this.zones[zone] = Math.max(0, this.zones[zone] - dmg * 1.45);
+    if (at) {
+      _t1.copy(at); _t1.y += COM_H; _t1.divideScalar(this.cls.scale);
+      _t2.set(-_t1.x, 0, -_t1.z).normalize();
+      dentBody(this.model, _t1, _t2, 0.9 + dmg * 0.02, Math.min(0.32, dmg * 0.012));
     }
     const z = this.zones[zone];
     if (zone === 'front') { if (z < 72) this.detachPart('frontBumper'); if (z < 52) this.detachPart('lightPod'); if (z < 32) this.detachPart('hood'); if (z < 16) this.detachPart(Math.random() < 0.5 ? 'fl' : 'fr', true); }
@@ -825,8 +836,6 @@ class Racer {
     // paint wear
     const wear = 1 - this.hp / 100;
     this.model.paint.roughness = 0.32 + wear * 0.45; this.model.paint.clearcoat = 1 - wear * 0.8;
-    if (this.hp <= 0) this.eliminate(attacker);
-    return dmg;
   }
 
   eliminate(attacker) {
@@ -850,15 +859,17 @@ class Racer {
     if (!attacker && this.lastHitBy && STATE.elapsed - this.lastHitTime < 4) attacker = this.lastHitBy;
     spawnDamagePopup(this.pos.x, this.pos.y + 2.8, this.pos.z, 'Знищено', '#ef4444');
     if (attacker && attacker.alive && attacker !== this) {
-      attacker.ptsKO += PTS.ko; attacker.kos++;
-      attacker.hp = Math.min(100, attacker.hp + 20); attacker.turbo = Math.min(100, attacker.turbo + 50);
+      if (!attacker.remote) { attacker.ptsKO += PTS.ko; attacker.kos++; } // otherwise its own browser counts it
+      if (!attacker.remote) attacker.hp = Math.min(100, attacker.hp + 20); if (!attacker.remote) attacker.turbo = Math.min(100, attacker.turbo + 50);
       if (attacker.isPlayer) { showToast(`KO! +${PTS.ko} очок`, 'gold'); STATE.slowmo = 0.9; }
       addKillfeed(`${attacker.profile.name} вибиває з гонки: ${this.profile.name} (+${PTS.ko})`, '');
       this.wreckedBy = attacker;
       if (attacker.isPlayer) rivalSays(this, 'out'); else if (this.isPlayer) rivalSays(attacker, 'ko');
     } else addKillfeed(`${this.profile.name}: авто знищено`, '');
     if (QUALI) return failQuali();
+    if (NET.race && !this.remote) emit({ k: 'out', i: this.nid, by: attacker ? attacker.nid : -1 });
     if (this.isPlayer) this.spectate('Авто знищено');
+    if (NET.race) return netLastOne();
     const aliveList = allRacers.filter(r => r.alive);
     if ((MODE === 'arena' || isKnockout()) && STATE.phase === 'racing') this.placeOut(aliveList.length + 1);
     if (aliveList.length === 1) {

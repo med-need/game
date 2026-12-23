@@ -45,6 +45,7 @@ useRacingLine();
 const spite = (P) => clamp(-(P.feel || 0) / 80, -0.35, 1);
 
 
+const leadingHuman = () => allRacers.filter(r => r.human && r.alive).sort((a, b) => b.totalProgress - a.totalProgress)[0];
 const _cqA = { ..._cq };
 class BotBrain {
   constructor(car, prof) { this.car = car; this.prof = prof; this.reset(); }
@@ -74,7 +75,7 @@ class BotBrain {
       if (o === car || !o.alive || o.finished || o.onCut !== car.onCut) continue;
       const ds = this.dsTo(o.trackIdx); if (ds < -8 || ds > 48) continue;
       let sc = P.agg * dc.aggMul * (P.style === 'берсерк' || P.style === 'мисливець' ? 1.2 : 1);
-      sc *= 1 + (o.hp < 45 ? 0.8 : 0) + (car.ramTimer > 0 ? 0.9 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.12 + spite(P) : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
+      sc *= 1 + (o.hp < 45 ? 0.8 : 0) + (car.ramTimer > 0 ? 0.9 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.12 + spite(P) : o.human ? 0.12 : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
       sc *= 1 - Math.max(0, ds) / 60;
       if (car.hp < 35 && car.armorTimer <= 0) sc *= 0.4;
       if (o.armorTimer > 0) sc *= 0.35;
@@ -169,8 +170,9 @@ class BotBrain {
     if (attackTarget && this.dsTo(attackTarget.trackIdx) < 18) vt *= 1.08;
     if (this.takeRamp) { const ds = this.dsTo(this.takeRamp.trackIdx); if (ds > 0 && ds < 60) vt = Math.max(vt, 30); }
     // rubber band relative to the player (only easy/normal)
-    if (dc.rubber > 0 && player.alive) {
-      const gap = (player.totalProgress - car.totalProgress) * TRACK_LENGTH;
+    const pacer = NET.race ? leadingHuman() : player;
+    if (dc.rubber > 0 && pacer && pacer.alive) {
+      const gap = (pacer.totalProgress - car.totalProgress) * TRACK_LENGTH;
       vt *= 1 + clamp(gap / 150, -1, 1) * dc.rubber;
     }
     if (this.mistake > 0) { this.mistake -= dt; vt *= 1.12; }

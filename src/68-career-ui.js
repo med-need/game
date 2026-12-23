@@ -18,6 +18,7 @@ const careerTab = () => SETTINGS.tab === 'career';
 // what the player's car looks like right now: quick race, sign-up form, own career car, or a rival looked at in the rating
 function playerSpec() {
   const make = (car, color, extra, up) => { const c = PLAYER_COLORS[color] || PLAYER_COLORS[0]; return { prof: { name: 'Ви', primary: c.p, accent: c.a, hex: '#ff6b2c', ...extra }, cls: tunedClass(CAR_CLASSES[car], up), key: JSON.stringify([car, color, extra, up]) }; };
+  if (NET.race) { const f = NET.race.me; return make(f.cls, f.color, { name: f.name, team: f.name, num: f.nid + 1 }); }
   if (!careerTab()) return make(SETTINGS.carClass, SETTINGS.color, {});
   if (!CAREER) return make(DRAFT.car, DRAFT.color, { num: DRAFT.num, team: DRAFT.team });
   if (STATE.phase === 'menu' && CUI.tab === 'rating' && CUI.rival) { const p = rivalProfile(CUI.rival); return { prof: p, cls: p.cls, key: 'rival-' + p.id }; }
@@ -227,6 +228,6 @@ function showCareerResult(out) {
   CUI.event = out.cupLeft ? e.id : null; CUI.tab = out.cupLeft ? 'garage' : 'events';
 }
 // buttons of the results window: in the career the main one leads on, in quick races it is a rematch
-function finishPrimary() { if (!RUN) startRace(); else if (CAREER.cup && CAREER.cup.id === RUN.e.id) startEvent(RUN.e.id); else showMenu(); }
-function finishSecondary() { if (RUN && !isCup(RUN.e)) startEvent(RUN.e.id); else showMenu(); }
+function finishPrimary() { if (NET.race) { if (isHost()) startNetRace(); else toLobby(); } else if (!RUN) startRace(); else if (CAREER.cup && CAREER.cup.id === RUN.e.id) startEvent(RUN.e.id); else showMenu(); }
+function finishSecondary() { if (NET.race) toLobby(); else if (RUN && !isCup(RUN.e)) startEvent(RUN.e.id); else showMenu(); }
 function mainAction() { if (!careerTab()) startRace(); else { const b = document.querySelector('#career [data-act="go"], #career [data-act="join"]'); if (b) b.click(); } }

@@ -36,6 +36,7 @@ function gridOrder() {
   order.splice(i, 0, player); return order;
 }
 function lineUp() {
+  if (NET.race) return lineUpNet();
   if (GRID && MODE === 'race' && STATE.phase !== 'menu') gridOrder().forEach((r, i) => { r.grid = i; }); else for (const r of allRacers) r.grid = r.id;
 }
 function openGrid(fresh) {
