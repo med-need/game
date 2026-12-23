@@ -448,9 +448,14 @@ function spawnDamagePopup(x, y, z, text, color) {
 const _proj = new THREE.Vector3();
 function updatePopupsAndTags(dt) {
   const w = window.innerWidth, h = window.innerHeight;
+  const near = focusCar().model.root.position;
   for (let i = 1; i < allRacers.length; i++) {
     const r = allRacers[i];
     if (!r.alive || r.gone || (STATE.phase !== 'racing' && STATE.phase !== 'countdown')) { r.tagEl.style.display = 'none'; continue; }
+    // only the cars nearby, faded out at the edge of that circle
+    const far = r.model.root.position.distanceTo(near), seen = clamp((TAG_RANGE - far) / 6, 0, 1);
+    if (!seen) { r.tagEl.style.display = 'none'; continue; }
+    r.tagEl.style.opacity = seen;
     _proj.copy(r.model.root.position); _proj.y += 2.4; _proj.project(camera);
     if (_proj.z > 1 || Math.abs(_proj.x) > 1.05 || Math.abs(_proj.y) > 1.05) { r.tagEl.style.display = 'none'; continue; }
     r.tagEl.style.display = 'flex'; if (r.sayUntil && STATE.elapsed > r.sayUntil) r.stopTalking();
@@ -482,7 +487,8 @@ function showToast(msg, cls, ms) {
 //  MENU
 // =====================================================================
 const statBars = (c) => Object.entries(c.stats).map(([k, v]) => `<div class="sbar"><span>${k}</span><i style="--v:${v}%"></i></div>`).join('');
-function applySteeringMode() { $('touch-controls').classList.toggle('stick-mode', SETTINGS.steering === 'stick'); }
+const TAG_RANGE = 34; // metres from the player's car up to which rivals show their name and condition
+function applySteeringMode() { $('touch-controls').classList.toggle('stick-mode', SETTINGS.steering === 'stick'); document.documentElement.classList.toggle('split', twoHands()); }
 function selectCar(i) { SETTINGS.carClass = i; saveSettings(); syncMenu(); rebuildPlayer(); }
 function buildMenu() {
   const cc = $('car-cards');
@@ -506,7 +512,7 @@ function buildMenu() {
       if (key === 'cars') setMode(SETTINGS.mode);
       if (key === 'quality') { CONFIG.autoLevel = 0; applyQualitySettings(); setNightProps(currentTod.night); }
       if (key === 'camera') setCamera(v);
-      if (key === 'steering') applySteeringMode();
+      if (key === 'steering') { releaseTouch(); applySteeringMode(); }
     }));
   });
   syncMenu();
@@ -610,7 +616,7 @@ function launchRace() {
   if (isKnockout()) showToast(koIntro(), '', 3800);
   else if (isDoom()) showToast(doomIntro(), '', 3800);
   else if (RUN) showToast(isCup(RUN.e) ? `${RUN.e.name}, заїзд ${RUN.round + 1}` : `Третя зірка: ${goalText(RUN.e.goal)}`, '', 3400);
-  else if ((SETTINGS.driveHints || 0) < 3) { SETTINGS.driveHints = (SETTINGS.driveHints || 0) + 1; saveSettings(); showToast('Гальмо з поворотом пускає в занос, нітро розганяє саме, без газу', '', 3400); }
+  else if ((SETTINGS.driveHints || 0) < 3) { SETTINGS.driveHints = (SETTINGS.driveHints || 0) + 1; saveSettings(); showToast('Гальмо з поворотом пускає в занос, а коли авто стоїть, везе назад', '', 3400); }
 }
 function startCountdown() {
   stopCine();
@@ -690,7 +696,7 @@ function togglePause() {
 }
 function setCamera(i) { SETTINGS.camera = i; saveSettings(); const p = CAMERA_PRESETS[i]; $('camera-label').textContent = p.name; camera.fov = p.fov; camera.updateProjectionMatrix(); }
 function cycleCamera() { setCamera((SETTINGS.camera + 1) % CAMERA_PRESETS.length); showToast('Камера: ' + CAMERA_PRESETS[SETTINGS.camera].name.toLowerCase(), ''); }
-function setAutoGas(on) { SETTINGS.autoGas = on; saveSettings(); syncMenu(); }
+function setAutoGas(on) { SETTINGS.autoGas = on; INPUT.boost = false; saveSettings(); syncMenu(); }
 function toggleSound() { SETTINGS.sound = !SETTINGS.sound; saveSettings(); audio.setMuted(!SETTINGS.sound); syncMenu(); }
 
 // =====================================================================
@@ -708,6 +714,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'Space') { INPUT.handbrake = true; e.preventDefault(); }
   if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = true;
   if (e.repeat) return;
+  if (k === 'KeyW' || k === 'ArrowUp') gasPressed();
   if (k === 'KeyG') { setAutoGas(!autoGasOn()); showToast(autoGasOn() ? 'Автогаз увімкнено' : 'Автогаз вимкнено', ''); }
   if (k === 'KeyC') cycleCamera();
   if (k === 'KeyM') toggleSound();
@@ -723,7 +730,7 @@ window.addEventListener('keyup', (e) => {
   if (k === 'Space') INPUT.handbrake = false;
   if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = false;
 });
-window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'handbrake', 'turbo']) INPUT[k] = false; releaseTouch(); if (STATE.phase === 'racing' && !NET.race) togglePause(); });
+window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'handbrake', 'turbo', 'boost']) INPUT[k] = false; releaseTouch(); if (STATE.phase === 'racing' && !NET.race) togglePause(); });
 let padPrev = {};
 function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];

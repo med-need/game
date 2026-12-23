@@ -5,10 +5,12 @@ const isCompact = () => document.documentElement.classList.contains('compact');
 
 // ---------- driving controls ----------
 // Left: steering only, so a thumb that wanders up or down never brakes the car. Two arrows, or a sideways joystick.
+// "Two hands": left arrow under the left thumb, right arrow under the right one, brake and nitro in the middle, automatic gas.
 // Right: a big gas pedal, nitro above it (it drives by itself, no need to hold the gas) and one brake. Brake alone stops the car straight, brake + steering starts a slide (see gatherControls).
 const STICK_RANGE = 44;   // px of thumb travel for full steering lock
 const steerZone = $('tc-steer'), stickKnob = $('stick-knob'), pedalZone = $('tc-pedals');
 const pad = { finger: null, x0: 0, steer: 0 };
+const turnFingers = new Map(); // two hands: finger -> side, the last one pressed wins
 const pedalFingers = new Map();
 function syncTouch() {
   const pedals = new Set(pedalFingers.values());
@@ -27,28 +29,43 @@ function readPad(e) {
   const r = $('steer-face').getBoundingClientRect();
   pad.steer = e.clientX < (r.left + r.right) / 2 ? -1 : 1;
 }
-function releasePad() { pad.finger = null; pad.steer = 0; stickKnob.style.transform = ''; }
+function readTurn() { pad.steer = [...turnFingers.values()].pop() || 0; syncTouch(); }
+function releasePad() { turnFingers.clear(); pad.finger = null; pad.steer = 0; stickKnob.style.transform = ''; }
 steerZone.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); if (pad.finger !== null) return;
+  e.preventDefault();
+  if (twoHands()) { steerZone.setPointerCapture(e.pointerId); turnFingers.set(e.pointerId, e.clientX < window.innerWidth / 2 ? -1 : 1); readTurn(); return; }
+  if (pad.finger !== null) return;
   pad.finger = e.pointerId; pad.x0 = e.clientX; steerZone.setPointerCapture(e.pointerId);
   readPad(e); syncTouch();
 });
 steerZone.addEventListener('pointermove', (e) => { if (e.pointerId === pad.finger) { readPad(e); syncTouch(); } });
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) steerZone.addEventListener(t, (e) => { if (e.pointerId === pad.finger) { releasePad(); syncTouch(); } });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) steerZone.addEventListener(t, (e) => { if (turnFingers.delete(e.pointerId)) readTurn(); else if (e.pointerId === pad.finger) { releasePad(); syncTouch(); } });
 
 // every finger drives the pedal it is on, so a thumb can roll from gas to brake or up to nitro
-function pedalAt(e) { const r = $('tc-gas').getBoundingClientRect(); return e.clientX < r.left - 4 ? 'brake' : e.clientY < r.top - 3 ? 'nitro' : 'gas'; }
+function pedalAt(e) {
+  if (twoHands()) return e.clientX < $('tc-brake').getBoundingClientRect().right + 4 ? 'brake' : 'nitro';
+  const r = $('tc-gas').getBoundingClientRect(); return e.clientX < r.left - 4 ? 'brake' : e.clientY < r.top - 3 ? 'nitro' : 'gas'; }
 pedalZone.addEventListener('pointerdown', (e) => {
   e.preventDefault(); pedalZone.setPointerCapture(e.pointerId);
-  const pedal = pedalAt(e); pedalFingers.set(e.pointerId, pedal); syncTouch();
+  const pedal = pedalAt(e); pedalFingers.set(e.pointerId, pedal); if (pedal === 'gas') gasPressed(); syncTouch();
 });
 pedalZone.addEventListener('pointermove', (e) => { if (pedalFingers.has(e.pointerId)) { pedalFingers.set(e.pointerId, pedalAt(e)); syncTouch(); } });
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pedalZone.addEventListener(t, (e) => { if (pedalFingers.delete(e.pointerId)) syncTouch(); });
 
+// two quick presses on the gas light the nitro too (touch and keyboard). It burns until the gas is released, or with
+// auto-gas until the next press; braking or an empty tank also ends it
+const DOUBLE_TAP_MS = 320;
+let lastGasPress = -1e9;
+function gasPressed() {
+  const now = performance.now();
+  if (INPUT.boost) { INPUT.boost = false; lastGasPress = -1e9; }
+  else if (now - lastGasPress < DOUBLE_TAP_MS && player && (player.turbo > 8 || player.superReady())) { INPUT.boost = true; lastGasPress = -1e9; }
+  else lastGasPress = now;
+}
 $('tc-auto').addEventListener('click', () => setAutoGas(!autoGasOn()));
 
 function releaseTouch() {
-  releasePad(); pedalFingers.clear(); syncTouch();
+  releasePad(); pedalFingers.clear(); syncTouch(); INPUT.boost = false;
 }
 function showTouchControls(on) {
   releaseTouch();
@@ -61,7 +78,7 @@ document.addEventListener('contextmenu', (e) => { if (CONFIG.isTouch) e.preventD
 let stuckTime = 0, brakeLabel = '';
 function updateRecoverButton(dt) {
   if (!CONFIG.isTouch) return;
-  const label = player.canReverse() ? 'Назад' : 'Гальмо'; // the next press of the brake drives backwards
+  const label = player.canReverse() ? 'Назад' : 'Гальмо'; // a standing car: the brake drives it backwards
   if (label !== brakeLabel) $('tc-brake-label').textContent = brakeLabel = label;
   const stuck = STATE.phase === 'racing' && player.alive && !player.finished && player.speed < 1.5 && player.throttle > 0;
   stuckTime = stuck ? stuckTime + dt : 0;

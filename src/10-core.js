@@ -78,7 +78,9 @@ const CONFIG = {
   isTouch: ('ontouchstart' in window || navigator.maxTouchPoints > 0) && window.matchMedia('(pointer: coarse)').matches
 };
 
-const autoGasOn = () => (SETTINGS.autoGas === null ? CONFIG.isTouch : SETTINGS.autoGas); // default: on for touch screens
+// two-hand layout: arrows under both thumbs leave no place for a gas pedal, so the car drives by itself
+const twoHands = () => CONFIG.isTouch && SETTINGS.steering === 'split';
+const autoGasOn = () => twoHands() || (SETTINGS.autoGas === null ? CONFIG.isTouch : SETTINGS.autoGas); // default: on for touch screens
 
 const STATE = {
   phase: 'boot',            // boot | menu | countdown | racing | finished | paused | grid (starting grid screen) | netwait (online: loading)
@@ -87,7 +89,7 @@ const STATE = {
   leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0
 };
 
-const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
+const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, boost: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
 
 // -------------------- MATH UTILS --------------------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
