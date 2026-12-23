@@ -399,6 +399,9 @@ function updateHUD() {
   if (hudCache.turbo !== turbo) { hudCache.turbo = turbo; el['turbo-bar-fill'].style.width = `${turbo}%`; $('tc-nitro').style.setProperty('--charge', `${turbo}%`); }
   const kmh = Math.round(player.speed * 3.6);
   setText(el['speed-value'], 'spd', String(kmh));
+  const blast = player.turboActive ? player.superActive ? 'on super' : 'on' : '';
+  if (hudCache.blast !== blast) { hudCache.blast = blast; $('nitro-fx').className = blast; }
+  if (blast) STATE.shake = Math.max(STATE.shake, player.superActive ? 0.16 : 0.09);
   $('tc-nitro').classList.toggle('boost', player.turboActive);
   const ready = player.superReady(), sup = Math.round(player.superLeft > 0 ? player.superLeft / NITRO.superTime * 100 : player.superCharge);
   if (hudCache.sup !== sup) { hudCache.sup = sup; el['super-bar-fill'].style.width = `${sup}%`; $('tc-nitro').style.setProperty('--super', `${sup}%`); }
@@ -489,7 +492,7 @@ function showToast(msg, cls, ms) {
 // =====================================================================
 const statBars = (c) => Object.entries(c.stats).map(([k, v]) => `<div class="sbar"><span>${k}</span><i style="--v:${v}%"></i></div>`).join('');
 const TAG_RANGE = 34; // metres from the player's car up to which rivals show their name and condition
-function applySteeringMode() { $('touch-controls').classList.toggle('stick-mode', SETTINGS.steering === 'stick'); document.documentElement.classList.toggle('split', twoHands()); }
+function applySteeringMode() { $('touch-controls').classList.toggle('stick-mode', SETTINGS.steering === 'stick'); }
 function selectCar(i) { SETTINGS.carClass = i; saveSettings(); syncMenu(); rebuildPlayer(); }
 function buildMenu() {
   const cc = $('car-cards');
@@ -698,7 +701,7 @@ function togglePause() {
 }
 function setCamera(i) { SETTINGS.camera = i; saveSettings(); const p = CAMERA_PRESETS[i]; $('camera-label').textContent = p.name; camera.fov = p.fov; camera.updateProjectionMatrix(); }
 function cycleCamera() { setCamera((SETTINGS.camera + 1) % CAMERA_PRESETS.length); showToast('Камера: ' + CAMERA_PRESETS[SETTINGS.camera].name.toLowerCase(), ''); }
-function setAutoGas(on) { SETTINGS[twoHands() ? 'autoGas2' : 'autoGas'] = on; INPUT.boost = false; saveSettings(); syncMenu(); }
+function setAutoGas(on) { SETTINGS.autoGas = on; saveSettings(); syncMenu(); }
 function toggleSound() { SETTINGS.sound = !SETTINGS.sound; saveSettings(); audio.setMuted(!SETTINGS.sound); syncMenu(); }
 
 // =====================================================================
@@ -714,9 +717,9 @@ window.addEventListener('keydown', (e) => {
   if (k === 'KeyA' || k === 'ArrowLeft') INPUT.left = true;
   if (k === 'KeyD' || k === 'ArrowRight') INPUT.right = true;
   if (k === 'Space') { INPUT.handbrake = true; e.preventDefault(); }
-  if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = true;
   if (e.repeat) return;
   if (k === 'KeyW' || k === 'ArrowUp') gasPressed();
+  if (k === 'ShiftLeft' || k === 'ShiftRight') lightNitro();
   if (k === 'KeyG') { setAutoGas(!autoGasOn()); showToast(autoGasOn() ? 'Автогаз увімкнено' : 'Автогаз вимкнено', ''); }
   if (k === 'KeyC') cycleCamera();
   if (k === 'KeyM') toggleSound();
@@ -730,9 +733,8 @@ window.addEventListener('keyup', (e) => {
   if (k === 'KeyA' || k === 'ArrowLeft') INPUT.left = false;
   if (k === 'KeyD' || k === 'ArrowRight') INPUT.right = false;
   if (k === 'Space') INPUT.handbrake = false;
-  if (k === 'ShiftLeft' || k === 'ShiftRight') INPUT.turbo = false;
 });
-window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'handbrake', 'turbo', 'boost']) INPUT[k] = false; releaseTouch(); if (STATE.phase === 'racing' && !NET.race) togglePause(); });
+window.addEventListener('blur', () => { for (const k of ['up', 'down', 'left', 'right', 'handbrake']) INPUT[k] = false; releaseTouch(); if (STATE.phase === 'racing' && !NET.race) togglePause(); });
 let padPrev = {};
 function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -743,7 +745,7 @@ function pollGamepad() {
   INPUT.throttleAxis = bt(7); INPUT.brakeAxis = bt(6);
   const press = (i) => { const p = gp.buttons[i] && gp.buttons[i].pressed; const was = padPrev[i]; padPrev[i] = p; return p && !was; };
   if (bt(0) > 0.5) INPUT.handbrake = true; else if (padPrev.hb) INPUT.handbrake = false; padPrev.hb = bt(0) > 0.5;
-  INPUT.turbo = bt(2) > 0.5 || bt(1) > 0.5 || (INPUT.turbo && !padPrev.tb); padPrev.tb = bt(2) > 0.5 || bt(1) > 0.5;
+  const nitro = bt(2) > 0.5 || bt(1) > 0.5; if (nitro && !padPrev.tb) lightNitro(); padPrev.tb = nitro;
   if (press(9)) { if (NUI.open) return; if (STATE.phase === 'menu') mainAction(); else if (STATE.phase === 'grid') gridPrimary(); else if (STATE.phase === 'finished') { if (resultsTimer) showResults(); else finishPrimary(); } else togglePause(); }
   if (press(3)) cycleCamera();
 }
@@ -810,7 +812,7 @@ function updateCamera(dt) {
       const vy = Math.atan2(fc.vel.x, fc.vel.z), fy = fc.yaw;
       const tgt = fc.speed > 4 && Math.cos(vy - fy) > 0 ? lerpAngle(fy, vy, 0.4) : fy;
       camYaw = camInit ? lerpAngle(camYaw, tgt, 1 - Math.exp(-4 * dt)) : tgt;
-      const back = p.back + fc.speed * 0.06;
+      const back = p.back + fc.speed * 0.06 + (fc.turboActive ? 1.6 : 0);
       _camDes.set(fp.x - Math.sin(camYaw) * back, fp.y + p.height, fp.z - Math.cos(camYaw) * back);
       _camLook.set(fp.x + Math.sin(camYaw) * 6, fp.y + 1.0, fp.z + Math.cos(camYaw) * 6);
       // keep camera above ground
@@ -834,7 +836,7 @@ function updateCamera(dt) {
     camera.lookAt(_camTarget);
     // portrait phones see a narrow slice of the road: widen it; short landscape screens: move closer
     const fovFit = camera.aspect < 0.8 ? 9 : window.innerHeight < 520 ? -7 : 0;
-    const targetFov = (scene ? CAMERA_PRESETS[0].fov : p.fov) + fovFit + (fc.turboActive ? (fc.superActive ? 15 : 11) : 0) + fc.speed * (p.mode === 'chase' ? 0.18 : 0.04);
+    const targetFov = (scene ? CAMERA_PRESETS[0].fov : p.fov) + fovFit + (fc.turboActive ? (fc.superActive ? 24 : 17) : 0) + fc.speed * (p.mode === 'chase' ? 0.18 : 0.04);
     if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-3 * dt)); camera.updateProjectionMatrix(); }
   }
   // texel-snapped shadow frustum around the focus
