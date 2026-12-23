@@ -31,6 +31,7 @@ const DRIFT = { minSpeed: 9, keepSpeed: 6.5, neutral: 0.12, angle: 0.62, coastAn
 // tcs: slip (1 = best grip) that traction control allows normally, in a drift and in "pro"
 const TYRE = { relax: 0.55, wheelMass: 0.03, tcs: 1.2, tcsDrift: 2.6, tcsPro: 5, brake: 17 };
 
+const REVERSE_AFTER = 0.4; // seconds the car stands with the brake held before it starts to back up
 // thrust: push of the nitro on top of the engine, m/s2; `cls.nitro` multiplies it (tuning, see tunedClass)
 // Clean drifts refill the tank (fill, % per drift point) and charge the supernitro (charge). A full charge makes the next
 // press of nitro a supernitro: it burns for superTime seconds and leaves the ordinary tank alone.
@@ -94,7 +95,7 @@ class Racer {
     for (const w of this.wheelState) { w.comp = SUSP_STATIC; w.prevComp = SUSP_STATIC; w.len = SUSP_REST - SUSP_STATIC; w.contact = true; w.spin = 0; w.steer = 0; w.lastMark = null; w.u = 0; w.vPrev = null; w.sy = 0; w.dirt = 0; w.surf = 0; }
     this.surface = SNOW; this.mu = SURF[SNOW].mu; this.driveSpeed = 0; this.mud = 0; this.paintMud = 0;
     this.drifting = false; this.driftDir = 0; this.driftK = 0; this.pathRate = 0; this.ptsDrift = 0; this.resetDriftScore();
-    this.steer = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.turboActive = false; this.braking = false; this.mayReverse = false; this.straightStop = false; this.neutralTime = 0;
+    this.steer = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.turboActive = false; this.braking = false; this.mayReverse = false; this.standTime = 0; this.straightStop = false; this.neutralTime = 0;
     this.speed = 0; this.forwardSpeed = 0; this.lateralSpeed = 0; this.slipAudio = 0; this.gear = 'N';
     this.onGround = true; this.wheelsOnGround = 4; this.airTime = 0; this.upsideTimer = 0; this.stuckTimer = 0; this.wrongWayTimer = 0;
     this.wallFree = 1; this.wallHit = 0; this.onCut = false; this.cuts = 0;
@@ -161,8 +162,10 @@ class Racer {
         brake = Math.max(INPUT.down ? 1 : 0, INPUT.brakeAxis);
         // One brake button: with steering it throws the car into a slide, without steering it stops the car in a straight line.
         const pulled = INPUT.handbrake, vF = this.forwardSpeed;
-        if (pulled && !this.braking) this.mayReverse = this.canReverse(); // reverse needs a new press, so braking ends in a full stop
+        // the same button is the reverse gear once the car stands: at once with a new press, after a short stop when it is still held
+        if (pulled && !this.braking) { this.mayReverse = this.canReverse(); this.standTime = 0; }
         this.braking = pulled;
+        if (pulled && !this.mayReverse && Math.abs(vF) <= 0.8 && (this.standTime += dt) > REVERSE_AFTER) this.mayReverse = true;
         this.neutralTime = Math.abs(steerIn) > 0.25 ? 0 : this.neutralTime + dt; // changing sides passes through the middle, that is not letting go
         const slide = pulled && (this.neutralTime === 0 || this.drifting && this.neutralTime < DRIFT.neutral);
         if (pulled && !slide) this.drifting = false; else this.updateDrift(slide, steerIn);
@@ -174,7 +177,9 @@ class Racer {
         }
         // the slide keeps some power on by itself, so one thumb can go from gas to handbrake
         throttle = handbrake || pulled && !this.drifting ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake && !document.hidden ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
-        wantTurbo = INPUT.turbo && !pulled && !brake;
+        if (INPUT.boost && (throttle === 0 || pulled || brake || this.turbo <= 3 && !this.superReady())) INPUT.boost = false;
+        if (INPUT.latch && (pulled || brake || this.turbo <= 3 && !this.superReady())) INPUT.latch = false; // two hands: one press burns until the tank is empty or the brake is pressed
+        wantTurbo = (INPUT.turbo || INPUT.boost || INPUT.latch) && !pulled && !brake;
         if (wantTurbo && (this.turbo > 3 || this.superReady()) && !handbrake) throttle = 1; // nitro drives the car by itself, the thumb may leave the gas
       } else if (this.brain) {
         const c = this.brain.drive(dt);

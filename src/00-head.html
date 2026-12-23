@@ -160,6 +160,17 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #tc-recover{position:absolute;left:50%;bottom:calc(var(--gas) + 40px + var(--sab));transform:translateX(-50%);display:none;height:40px;padding:0 16px;border-radius:6px;font-weight:700;color:var(--ink);background:#fff}
 #tc-recover.show{display:block}
 
+/* two hands: arrows under both thumbs, the pedals between them */
+.split #touch-controls{--bw:min(var(--b)*2,16vw);--gw:min(var(--b)*2.3,20vw);--gas:calc(var(--b)*1.3)}
+.split #tc-steer{right:0;justify-content:stretch;padding:0 calc(var(--edge) + var(--sar)) calc(12px + var(--sab)) calc(var(--edge) + var(--sal));pointer-events:none}
+.split #steer-face{flex:1;justify-content:space-between}
+.split #tc-left,.split #tc-right{pointer-events:auto;width:min(var(--b)*1.9,24vw);height:calc(var(--b)*2)}
+.split #tc-left svg,.split #tc-right svg{width:34px;height:34px}
+.split #tc-pedals{right:auto;left:50%;transform:translateX(-50%);z-index:1;padding:14px 4px calc(12px + var(--sab))}
+.split #tc-brake{width:var(--bw)}.split #tc-gas,.split #tc-nitro{width:var(--gw)}.split #tc-nitro{height:calc(var(--b)*.9)}
+.split #tc-auto{right:auto;left:50%;transform:translateX(-50%);margin-left:calc((var(--gw) + 8px)/-2)}
+.split #tc-recover{bottom:calc(var(--b)*2.2 + 80px + var(--sab))}
+
 /* ---------- menu ---------- */
 .overlay{position:fixed;inset:0;z-index:30;display:flex}
 #menu{overflow:hidden auto;touch-action:pan-y}
@@ -408,6 +419,8 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 
 .pt .speed{left:calc(12px + var(--sal));transform:none;bottom:calc(24px + var(--sab) + clamp(54px,15.5vmin,68px)*1.3 + 6px)}
 
+.ls.split .speed{bottom:calc(12px + var(--sab) + clamp(54px,15.5vmin,68px)*2.2 + 14px)}.pt.split .speed{bottom:calc(12px + var(--sab) + clamp(54px,15.5vmin,68px)*2 + 8px)}
+
 /* menu: the car in the middle, choices under the thumbs */
 .compact #menu{overflow:hidden;touch-action:none}
 .compact .menu-col{width:100%;height:100%;min-height:0;padding:0;gap:0;background:none}
@@ -594,7 +607,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
         <label id="laps-label" class="quick-only laps-opt">Кола</label><div class="seg quick-only laps-opt" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
         <label class="quick-only">Час доби</label><div class="seg quick-only" data-opt="tod"><button data-v="day">День</button><button data-v="sunset">Захід</button><button data-v="night">Ніч</button></div>
         <label>Газ</label><div class="seg" data-opt="autoGas"><button data-v="true">Автогаз</button><button data-v="false">Педаль</button></div>
-        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button></div>
+        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button><button data-v="split">Дві руки</button></div>
         <label>Стабілізація</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
         <label>Графіка</label><div class="seg" data-opt="quality"><button data-v="auto">Авто</button><button data-v="high">Висока</button><button data-v="medium">Середня</button><button data-v="low">Швидка</button></div>
         <label>Учні</label><div class="seg" data-opt="pupils"><button data-v="true">Вчаться у вас</button><button data-v="false">Вимкнено</button></div>
@@ -628,7 +641,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
       <button class="primary" id="btn-start-game">Старт</button>
     </div>
     <div class="hint">
-      <b>W</b> газ, <b>Shift</b> нітро. <b>S</b> гальмо. <b>Пробіл</b> теж гальмо, а з поворотом пускає в занос. <b>A D</b> кермо. <b>G</b> автогаз, <b>C</b> камера, <b>R</b> на трасу, <b>M</b> звук, <b>Esc</b> пауза. Геймпад теж працює.
+      <b>W</b> газ, двічі поспіль або <b>Shift</b> нітро. <b>S</b> гальмо й задній хід. <b>Пробіл</b> теж гальмо, а з поворотом пускає в занос. <b>A D</b> кермо. <b>G</b> автогаз, <b>C</b> камера, <b>R</b> на трасу, <b>M</b> звук, <b>Esc</b> пауза. Геймпад теж працює.
     </div>
    </div>
   </div>
@@ -640,7 +653,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
     <div class="m-head"><h2>Пауза</h2></div>
     <div class="opts">
       <label>Газ</label><div class="seg" data-opt="autoGas"><button data-v="true">Автогаз</button><button data-v="false">Педаль</button></div>
-        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button></div>
+        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button><button data-v="split">Дві руки</button></div>
         <label>Стабілізація</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
       <label>Камера</label><div class="seg" data-opt="camera"><button data-v="0">Ізометрія</button><button data-v="1">Панорама</button><button data-v="2">За авто</button></div>
       <label>Звук</label><div class="seg" data-opt="sound"><button data-v="true">Увімкнено</button><button data-v="false">Вимкнено</button></div>
