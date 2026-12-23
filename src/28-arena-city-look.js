@@ -138,8 +138,8 @@ function buildCity() { // of the town in use
     const curb = new QuadMesh(), cc = col(0xc9c6bf);
     CITY.areas.forEach((a, i) => {
       const w = a.x1 - a.x0, d = a.z1 - a.z0, x = C.cx + (a.x0 + a.x1) / 2, z = C.cz + (a.z0 + a.z1) / 2, y = (race ? -0.055 : 0.006) + i * 0.0012, g = a.e ? new THREE.CircleGeometry(0.5, 56) : new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); g.scale(w, 1, d); g.translate(x, y, z);
-      const m = mats[a.surf].clone(); m.polygonOffset = true; m.polygonOffsetFactor = m.polygonOffsetUnits = -1 - i * 0.25; const q = mesh(planUV(g, paint[a.surf][1]), m, false); q.renderOrder = -3;
-      if (a.surf === LAWN && !a.e && w < 70) { const e = 0.16, X0 = x - w / 2, X1 = x + w / 2, Z0 = z - d / 2, Z1 = z + d / 2; for (const [p, r, s, t] of [[X0, X1, Z0 - e, Z0 + e], [X0, X1, Z1 - e, Z1 + e], [X0 - e, X0 + e, Z0, Z1], [X1 - e, X1 + e, Z0, Z1]]) curb.box(p, r, 0, 0.09, s, t, cc); }
+      const m = mats[a.surf].clone(); m.polygonOffset = true; m.polygonOffsetFactor = m.polygonOffsetUnits = race ? -0.1 - i * 0.05 : -1 - i * 0.25; const q = mesh(planUV(g, paint[a.surf][1]), m, false); q.renderOrder = -3;
+      if (a.surf === LAWN && !a.e && w < 70) { const e = 0.16, X0 = x - w / 2, X1 = x + w / 2, Z0 = z - d / 2, Z1 = z + d / 2; for (const [p, r, s, t] of [[X0, X1, Z0 - e, Z0 + e], [X0, X1, Z1 - e, Z1 + e], [X0 - e, X0 + e, Z0, Z1], [X1 - e, X1 + e, Z0, Z1]]) if (!race || Array.from({ length: 13 }, (_, k) => trackGap(lerp(p, r, k / 12), lerp(s, t, k / 12))).every(g => g > 17.5)) curb.box(p, r, 0, 0.09, s, t, cc); }
     });
     mesh(curb.geometry(), std({ vertexColors: true, roughness: 0.9 }), false);
     if (!race) {
@@ -219,7 +219,7 @@ function buildCity() { // of the town in use
   buildBreakables(mesh, glow, std);
   if (!race) buildRampMeshes(C.ramps, () => 0);
   // at night the walls and the ground keep a little light of their own
-  for (const c of [grp, ...(race ? [] : scene.children.slice(-C.ramps.length * 2))]) c.traverse(o => { for (const m of [].concat(o.material || [])) if (m.isMeshStandardMaterial && !known.has(m)) { known.add(m); if (m.map) { m.emissive.setHex(0xffffff); m.emissiveMap = m.map; } else m.emissive.setHex(0x8890a0); m.emissiveIntensity = 0; NIGHT_EMISSIVES.push({ mat: m, day: 0, night: m.map ? 0.12 : 0.05 }); } });
+  for (const c of scene.children.slice(scene.children.indexOf(grp))) c.traverse(o => { for (const m of [].concat(o.material || [])) if (m.isMeshStandardMaterial && !known.has(m)) { known.add(m); if (m.map) { m.emissive.setHex(0xffffff); m.emissiveMap = m.map; } else m.emissive.setHex(0x8890a0); m.emissiveIntensity = 0; NIGHT_EMISSIVES.push({ mat: m, day: 0, night: m.map ? 0.12 : 0.05 }); } });
 }
 const white0 = new THREE.Color(0xf4f4f0);
 

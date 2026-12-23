@@ -335,7 +335,7 @@ const TRACK_DEFS = {
   },
   // the arena «Центр Нововолинська» with two streets made wider: boulevard, square, shops, stadium, park. x, z from the middle of the square; the start is on the boulevard, heading north
   novo: {
-    name: 'Нововолинськ', lapK: 0.96, tension: 0.5,
+    name: 'Нововолинськ', lapK: 0.935, tension: 0.5,
     path: cornerPath(72, 2, [0, 118], [[0, 44, 70], [-17, 12, 60], [-17, -42, 27], [150, -42, 30], [150, -114.5, 32], [-92, -114.5, 30], [-92, -62, 80], [-101, -20, 70], [-92, 22, 80], [-92, 102, 80], [-106, 134, 60], [-97, 166, 50], [-97, 196, 28], [0, 196, 30]]),
     town: (x, z) => { x -= 72; z -= 2; return x < -60 && z > -112 && z < -50 ? TOWN_STADIUM : x < -60 && z >= -50 && z < 36 ? TOWN_PARK : x > -40 && x < 4 && z > -30 && z < 38 ? TOWN_SQUARE : TOWN_STREET; },
     ice: [],

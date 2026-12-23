@@ -503,7 +503,7 @@ function buildMenu() {
   sw.querySelectorAll('.sw').forEach(b => b.addEventListener('click', () => { SETTINGS.color = +b.dataset.i; saveSettings(); syncMenu(); rebuildPlayer(); }));
   document.querySelectorAll('.mode[data-mode]').forEach(b => b.addEventListener('click', () => { if (careerTab()) closeCareer(b.dataset.mode); else if (b.dataset.mode !== SETTINGS.mode) pickMode(b.dataset.mode); }));
   $('btn-tab-career').addEventListener('click', () => { if (!careerTab()) openCareer(); });
-  $('track-seg').innerHTML = Object.entries(TRACK_DEFS).map(([id, t]) => `<button data-v="${id}">${t.name}</button>`).join('');
+  $('track-seg').innerHTML = Object.entries(TRACK_DEFS).map(([id, t]) => `<button data-v="${id}">${t.name.replace('Крижане Кільце', 'Кільце')}</button>`).join('');
   $('arena-seg').innerHTML = Object.values(ARENAS).reverse().map(a => `<button data-v="${a.id}">${a.name}</button>`).join('');
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.opt;

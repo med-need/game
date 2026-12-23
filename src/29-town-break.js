@@ -197,7 +197,7 @@ function buildBreakables(mesh, glow, std) {
   }
   const paint = std({ vertexColors: true, roughness: 0.75 });
   for (const b of CITY.blocks) if (b.weak === 'kiosk' || b.weak === 'stop') {
-    const q = new QuadMesh(), w = (b.x1 - b.x0) / 2, d = (b.z1 - b.z0) / 2;
+    const q = new QuadMesh(), hx = (b.x1 - b.x0) / 2, hz = (b.z1 - b.z0) / 2, turned = Math.abs(Math.sin(b.yaw || 0)) > 0.7, w = turned ? hz : hx, d = turned ? hx : hz;
     if (b.weak === 'kiosk') { q.box(-w, w, 0, 0.5, -d, d, stone); q.box(-w + 0.1, w - 0.1, 0.5, 2.5, -d + 0.1, d - 0.1, col(0x2f86c9)); q.box(-w * 0.7, w * 0.7, 1.1, 2.1, d - 0.12, d - 0.04, col(0x22303f)); q.box(-w - 0.5, w + 0.5, 2.5, 3, -d - 0.5, d + 0.5, white0); q.box(-w - 0.5, w + 0.5, 2.55, 2.75, d + 0.5, d + 0.54, col(0xd8413a)); }
     else { const glass = col(0x7fa8bf); q.box(-w, w, 0, 2.4, d - 0.2, d, glass); q.box(-w, -w + 0.2, 0, 2.4, -d, d, glass); q.box(w - 0.2, w, 0, 2.4, -d, d, glass); q.box(-w - 0.3, w + 0.3, 2.4, 2.7, -d - 0.5, d + 0.2, col(0xd8413a)); q.box(-w * 0.6, w * 0.6, 0.4, 0.5, d - 0.7, d - 0.25, wood); }
     b.mesh = mesh(q.geometry(), paint); b.mesh.position.set((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2); b.mesh.rotation.y = b.yaw || 0;
@@ -251,7 +251,7 @@ function furnishTrack(T) {
     const g = trackTangents[i], ax = Math.abs(g.x) > Math.abs(g.z); if (Math.min(Math.abs(g.x), Math.abs(g.z)) > 0.12 || kinds[i] !== TOWN_STREET || ramp(i, 8)) continue;
     const [x, z] = at(i, side * 12.9), w = weak === 'kiosk' ? 5 : 7, d = weak === 'kiosk' ? 2.6 : 2, hx = (ax ? w : d) / 2, hz = (ax ? d : w) / 2, near = (o) => Math.hypot(o.x - x, o.z - z) < 6;
     for (const k of ['trees', 'lamps', 'props', 'cars']) T[k] = T[k].filter(o => !near(o));
-    const r = trackRights[i], back = Math.atan2(-r.x * side, -r.z * side) + (weak === 'stop' ? Math.PI : 0); T.blocks.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, h: 3, fl: 0, kind: weak, weak, down: false, yaw: back, long: ax ? 0 : 1 });
+    const r = trackRights[i], back = Math.atan2(-r.x * side, -r.z * side) + (weak === 'stop' ? Math.PI : 0); T.blocks.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, h: 3, fl: 0, kind: weak, weak, down: false, yaw: Math.round(back / (Math.PI / 2)) * Math.PI / 2 });
   }
 }
 function buildTownRoad() {
@@ -272,3 +272,4 @@ function buildTownRoad() {
   }
   const lines = new THREE.Mesh(L.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 })); lines.receiveShadow = true; lines.renderOrder = -2; scene.add(lines);
 }
+planTown(CITY); // the arena; the track plans its own town when it is first chosen

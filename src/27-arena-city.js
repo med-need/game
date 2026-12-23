@@ -35,13 +35,13 @@ function planTown(CITY) {
   house(...(onTrack ? [-138, -124] : [-112, -98]), -14, 0, 2, 'stucco', 0xf3f1ee, { roofTint: 0x3c4356 });                                                 // the house in the park
   house(78, 110, 20, 32, 3, 'stucco', 0xf3d98b, { shop: 'z1' }); house(76, 96, 60, 72, 3, 'stucco', 0xf0c25a); house(74, 108, 84, 96, 3, 'brick', 0xb8623d);
   house(82, 94, onTrack ? -22 : -34, onTrack ? 18 : 6, 3, 'stucco', 0xefeae0); house(48, 84, -72, -60, 3, 'stucco', 0xbcd3a4); house(56, 96, ...(onTrack ? [-134, -122] : [-112, -100]), 3, 'stucco', 0xeba9a0); house(...(onTrack ? [90, 102] : [99, 111]), -84, -44, 3, 'brick', 0xc87650);
-  CITY.blocks.push({ x0: A.cx - 65, x1: A.cx - 60, z0: A.cz - 96, z1: A.cz - 64, h: 3, fl: 0, kind: 'stand' });
+  CITY.blocks.push({ x0: A.cx - 65, x1: A.cx - 60, z0: A.cz - (onTrack ? 83 : 96), z1: A.cz - (onTrack ? 53 : 64), h: 3, fl: 0, kind: 'stand' });
   // --- monuments, the name of the town, gate posts of the park
   const box = (x, z, w, d, h, kind) => CITY.blocks.push({ x0: A.cx + x - w / 2, x1: A.cx + x + w / 2, z0: A.cz + z - d / 2, z1: A.cz + z + d / 2, h, fl: 0, kind });
   const bx = onTrack ? 14 : 0; box(bx, 2, 3.4, 3.4, 6.5, 'bust'); box(0, -80, 7, 4.4, 13, 'pylon'); // the monuments stay whole
   // --- what a hard enough hit breaks: see BREAKS
   const weak = (x, z, w, d, h, kind, more) => { const b = { x0: A.cx + x - w / 2, x1: A.cx + x + w / 2, z0: A.cz + z - d / 2, z1: A.cz + z + d / 2, h, fl: 0, kind, weak: kind, down: false, ...more }; CITY.blocks.push(b); return b; };
-  const word = 'НОВОВОЛИНСЬК'; for (let i = 0; i < 12; i++) weak((i - 5.5) * 1.62, onTrack ? -45.6 : -22.5, 1.35, 0.8, 2.6, 'letter', { ch: word[i] });
+  const word = 'НОВОВОЛИНСЬК'; for (let i = 0; i < 12; i++) weak((i - 5.5) * 1.62, onTrack ? -59.8 : -22.5, 1.35, 0.8, 2.6, 'letter', { ch: word[i] });
   const gx = onTrack ? [-109.2, -74.6] : [-103, -79]; for (const x of gx) weak(x, 37, 1.6, 1.6, 5, 'gate');
   weak(52, onTrack ? 57 : 34.5, 5, 2.6, 3, 'kiosk'); weak(-72, onTrack ? 52 : 57, 7, 2, 2.8, 'stop');
   // --- ground: later ones lie on top. e = ellipse
@@ -74,7 +74,7 @@ function planTown(CITY) {
   for (const [x, z] of [[40, -40], [44, -40], [48, -40], [52, -40], [40, -36.4], [44.5, -36.4], [-94, 5], [-86, 5], [-94, 24], [-86, 24]]) prop(x, z, x < 0 ? 0 : 2, x < 0 ? (x < -90 ? Math.PI / 2 : -Math.PI / 2) : 0);
   // beds: round the letters and the bust, on the strips beside the square, along the alley and the boulevard
   for (const z of onTrack ? [] : [-24.4, -20.4]) for (let x = -9.2; x <= 9.3; x += 4.6) prop(x, z, 3);
-  for (const x of [-3.2, 3.2]) prop(bx + x, 6, 3); for (const x of [-3.6, 3.6]) prop(bx + x, -1.6, 3, Math.PI / 2);
+  for (const x of [-3.6, 3.6]) prop(bx + x, -1.6, 3, Math.PI / 2);
   both(s => { for (const z of [-19, -15.5]) prop(s * 28, z, 3); for (const z of [-38.5, -46, -54.5]) prop(s * 11, z, 3, Math.PI / 2); for (const z of [67.8, 77, 86.2, 95.4]) prop(s * 12.5, z, 3, Math.PI / 2); for (const x of [39, 44.5]) prop(s * x, 35.4, 3); });
   if (onTrack) for (const list of [CITY.blocks, CITY.trees, CITY.lamps, CITY.props, CITY.cars, CITY.areas]) for (const o of list) {
     const area = list === CITY.areas, box = o.x0 !== undefined, x = box ? (o.x0 + o.x1) / 2 : o.x, z = box ? (o.z0 + o.z1) / 2 : o.z, d = o.weak ? 0 : area ? townShift(x, z) : townShift(x - A.cx, z - A.cz);
@@ -93,7 +93,7 @@ function planTown(CITY) {
   A.spawns = [[0, 46, 180], [-100, 46, 90], [100, 46, -90], [0, -34, 0], [-92, -50, 180], [100, -92, -90], [0, 108, 180], [-44, 86, -90], [74, 10, 180], [-50, -78, 180]];
   return CITY;
 }
-planTown(ARENAS.city.city = CITY);
+ARENAS.city.city = CITY; // planned at the end of 29-town-break.js
 
 // ---------------------------------------------------------------------
 //  ground, solid things, and a map of where a car fits
