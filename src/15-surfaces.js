@@ -1,7 +1,7 @@
 // =====================================================================
 //  ROAD SURFACES: physics table, surface maps of tracks, road shader, signs
 // =====================================================================
-const SNOW = 0, ICE = 1, BANK = 2, RAMP = 3, ASPHALT = 4, MUD = 5, GRAVEL = 6, WATER = 7, GRASS = 8;
+const SNOW = 0, ICE = 1, BANK = 2, RAMP = 3, ASPHALT = 4, MUD = 5, GRAVEL = 6, WATER = 7, GRASS = 8, STEEL = 9;
 // mu    grip                          peakX / peakY  slip ratio / slip angle (rad) where the tyre grips best
 // fall  shape of the grip curve: 1.5 = grip breaks away sharply past the peak, 1.1 = the tyre digs and keeps pulling
 // roll, plough  drag, m/s² and m/s² per m/s of speed        bump  roughness, m        drive  share of engine force that gets through
@@ -17,10 +17,11 @@ const SURF = [
   { name: 'Болото',  mu: 0.50, peakX: 0.34, peakY: 0.32, fall: 1.12, roll: 2.60, plough: 0.11, bump: 0.06,  drive: 0.86, stop: 6.5, dirt: 0.09,  aqua: 0,    spray: 1.7, slide: 1.1, hiss: 420,  mark: [0.045, 0.026, 0.012], color: '#8a5a2b' },
   { name: 'Гравій',  mu: 0.70, peakX: 0.22, peakY: 0.28, fall: 1.22, roll: 0.75, plough: 0.01, bump: 0.032, drive: 0.96, stop: 9.4, dirt: -0.02, aqua: 0,    spray: 0.9, slide: 1.2, hiss: 950,  mark: [0.10, 0.09, 0.08], color: '#b3a897' },
   { name: 'Калюжа',  mu: 0.82, peakX: 0.12, peakY: 0.17, fall: 1.40, roll: 0.60, plough: 0.09, bump: 0,     drive: 1, stop: 10,    dirt: -0.08, aqua: 0.62, spray: 2.2, slide: 0.7, hiss: 1700, mark: null, color: '#2f6fb0' },
-  { name: 'Узбіччя', mu: 0.58, peakX: 0.22, peakY: 0.27, fall: 1.18, roll: 2.60, plough: 0.02, bump: 0.035, drive: 0.95, stop: 8, dirt: 0.03, aqua: 0,    spray: 0.9, slide: 0.9, hiss: 600,  mark: [0.05, 0.035, 0.018], color: '#6f8f3a' }
+  { name: 'Узбіччя', mu: 0.58, peakX: 0.22, peakY: 0.27, fall: 1.18, roll: 2.60, plough: 0.02, bump: 0.035, drive: 0.95, stop: 8, dirt: 0.03, aqua: 0,    spray: 0.9, slide: 0.9, hiss: 600,  mark: [0.05, 0.035, 0.018], color: '#6f8f3a' },
+  { name: 'Сталь',   mu: 0.98, peakX: 0.10, peakY: 0.15, fall: 1.46, roll: 0.10, plough: 0,    bump: 0,     drive: 1.08, stop: 15, dirt: -0.02, aqua: 0,   spray: 0.0, slide: 1.1, hiss: 3000, mark: [0.03, 0.03, 0.035], color: '#9fb0c6' }
 ];
 const DIRT_GRIP_LOSS = 0.24;  // how much grip muddy tyres lose on a hard road, until they clean up
-const BUMP_FREQ = [0, 0, 0.5, 0, 0, 0.42, 0.95, 0, 0.6];
+const BUMP_FREQ = [0, 0, 0.5, 0, 0, 0.42, 0.95, 0, 0.6, 0];
 // grip at a given speed: water lifts the tyre between 55 and 110 km/h
 function surfaceGrip(id, speed) { const s = SURF[id]; return s.aqua ? s.mu * (1 - s.aqua * smoothstep(15, 31, speed)) : s.mu; }
 function surfaceBump(id, x, z) { const b = SURF[id].bump, f = BUMP_FREQ[id]; return b ? (vnoise(x * f, z * f) - 0.5) * 2 * b : 0; }

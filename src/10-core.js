@@ -1,5 +1,5 @@
 // =====================================================================
-//  ЗИМОВЕ РАЛІ 3D 3.3 — КАР'ЄРА, ПЕРЕГОНИ, ВИБУВАННЯ, АРЕНА
+//  ЗИМОВЕ РАЛІ 3D 3.4 — КАР'ЄРА, ПЕРЕГОНИ, ВИБУВАННЯ, АРЕНА
 //  Single-file build. Sources live in /src, assembled by tools/build.sh
 // =====================================================================
 import * as THREE from 'three';
@@ -66,7 +66,7 @@ const DIFFICULTY = {
 
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
-  carClass: 1, color: 0, track: 'thaw', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
+  carClass: 1, color: 0, track: 'thaw', arena: 'iron', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
   quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // the world: 'race' | 'arena'. SETTINGS.mode adds the rules: 'knockout' is driven on the race tracks
@@ -212,6 +212,8 @@ class RallyAudio {
     this.tone(110 + k * 50, 35, 0.2, 'triangle', 0.25 * k + 0.05);
     if (k > 0.35) [523, 777, 1210].forEach((f, i) => this.tone(f * (0.9 + Math.random() * 0.2), f * 0.8, 0.25 + i * 0.08, 'sine', 0.05 * k));
   }
+  // a car body against steel plate: a few ringing, slightly out-of-tune partials
+  playClang(k) { const b = 0.92 + Math.random() * 0.16; [212, 341, 587, 934, 1490].forEach((f, i) => this.tone(f * b, f * b * 0.97, 0.75 - i * 0.11, i ? 'sine' : 'triangle', (0.15 - i * 0.022) * k)); }
   playScrape(k) { this.noiseBurst(0.1, 'bandpass', 3200, 0.08 * k); }
   playExplosion(dist) { const att = clamp(1 - (dist || 0) / 120, 0.15, 1); this.noiseBurst(1.1, 'lowpass', 600, 0.7 * att); this.tone(80, 22, 0.8, 'sawtooth', 0.4 * att); }
   playChip(mega) { const b = mega ? 880 : 660; this.tone(b, b * 1.5, 0.09, 'sine', 0.16); this.tone(b * 1.5, b * 2, 0.12, 'sine', 0.13, 0.06); if (mega) this.tone(b * 2, b * 3, 0.16, 'triangle', 0.1, 0.12); }

@@ -1,11 +1,18 @@
 // =====================================================================
-//  «ЗИМОВА АРЕНА» — open combat bowl (second map / game mode)
+//  ARENAS: what both share, and «Зимова арена», the open snow bowl. The steel one is in 26-arena-iron.js
 // =====================================================================
-const ARENA = { cx: 72, cz: 2, flatR: 44, wallR: 60, rimH: 3.2, iceR: 12.5, stormMin: 19 };
+// flatR, rimH: where the floor starts to rise and how high; wallR: distance to the wall; outR: the shrinking zone starts here, beyond every corner
+const ARENAS = {
+  snow: {
+    id: 'snow', name: 'Зимова', cx: 72, cz: 2, flatR: 44, wallR: 60, outR: 63, rimH: 3.2, iceR: 12.5, stormMin: 19, hard: 1,
+    zone: { a: 0xd1e6ff, b: 0xffffff, label: 'Буря ', warn: 'Хуртовина! Назад до центру', toast: 'Хуртовина! Тримайтеся центру', feed: 'Хуртовина звужує арену' }
+  }
+};
+let ARENA = ARENAS.snow; // the current one
 const deg = Math.PI / 180;
 
 // four ramps on a ring, pointing counter-clockwise along the ring
-const ARENA_RAMPS = [0, 90, 180, 270].map((a, i) => {
+ARENAS.snow.ramps = [0, 90, 180, 270].map((a, i) => {
   const ang = (a + 20) * deg, R = 31;
   const x = ARENA.cx + Math.cos(ang) * R, z = ARENA.cz + Math.sin(ang) * R;
   const fx = -Math.sin(ang), fz = Math.cos(ang); // CCW tangent
@@ -13,11 +20,11 @@ const ARENA_RAMPS = [0, 90, 180, 270].map((a, i) => {
   return { arena: true, id: i, x, z, y: 0, len: 11.0, wid: 7.2, h: 2.4, yaw, cos: Math.cos(yaw), sin: Math.sin(yaw), trackIdx: 0, lat: 0 };
 });
 // soft snow drifts: humps of deep snow between the ramps
-const ARENA_DRIFTS = [65, 155, 245, 335].map((a, i) => ({ x: ARENA.cx + Math.cos(a * deg) * 25, z: ARENA.cz + Math.sin(a * deg) * 25, rad: 6.0 + (i % 2) * 1.2, h: 0.85 }));
+ARENAS.snow.drifts = [65, 155, 245, 335].map((a, i) => ({ x: ARENA.cx + Math.cos(a * deg) * 25, z: ARENA.cz + Math.sin(a * deg) * 25, rad: 6.0 + (i % 2) * 1.2, h: 0.85 }));
 
 function arenaDriftH(x, z) {
   let h = 0;
-  for (const d of ARENA_DRIFTS) {
+  for (const d of ARENA.drifts) {
     const dx = x - d.x, dz = z - d.z, q = (dx * dx + dz * dz) / (d.rad * d.rad);
     if (q < 4) h += d.h * Math.exp(-q * 1.6);
   }
@@ -29,15 +36,25 @@ function arenaFloorH(x, z) {
   if (r > ARENA.flatR) { const t = Math.min(1.15, (r - ARENA.flatR) / (ARENA.wallR - ARENA.flatR)); h = ARENA.rimH * t * t; }
   return h + arenaDriftH(x, z);
 }
-function arenaGround(x, z, o) {
+// metres past the wall (minus = inside) and the direction back in; an octagon has flat sides, a bowl is round
+const _edge = { d: 0, nx: 0, nz: 0 };
+function arenaEdge(x, z) {
+  const dx = x - ARENA.cx, dz = z - ARENA.cz, e = _edge;
+  if (!ARENA.octagon) { const r = Math.hypot(dx, dz) || 1; e.d = r - ARENA.wallR; e.nx = -dx / r; e.nz = -dz / r; return e; }
+  const a = Math.abs(dx), b = Math.abs(dz), c = (a + b) * Math.SQRT1_2, sx = Math.sign(dx) || 1, sz = Math.sign(dz) || 1, m = Math.max(a, b, c);
+  e.d = m - ARENA.wallR; if (m === c) { e.nx = -sx * Math.SQRT1_2; e.nz = -sz * Math.SQRT1_2; } else if (m === a) { e.nx = -sx; e.nz = 0; } else { e.nx = 0; e.nz = -sz; }
+  return e;
+}
+function arenaGround(x, z, o, y) {
   if (window.__zrFlat) { o.h = 0; o.surf = window.__zrFlat - 1; o.rampIdx = -1; o.lateral = 0; o.s = 0; o.idx = 0; return o; } // physics test bench
+  if (ARENA.deck) return ironGround(x, z, o, y);
   const dx = x - ARENA.cx, dz = z - ARENA.cz, r = Math.hypot(dx, dz);
   let h = arenaFloorH(x, z);
   o.surf = 0; o.rampIdx = -1; o.lateral = 0; o.s = 0; o.idx = 0;
   if (r < ARENA.iceR) o.surf = 1;
   else if (arenaDriftH(x, z) > 0.22 || r > ARENA.flatR + 5) o.surf = 2;
-  for (let i = 0; i < ARENA_RAMPS.length; i++) {
-    const rp = ARENA_RAMPS[i];
+  for (let i = 0; i < ARENA.ramps.length; i++) {
+    const rp = ARENA.ramps[i];
     if (Math.abs(x - rp.x) > 9 || Math.abs(z - rp.z) > 9) continue;
     const [lx, lz] = rampLocal(rp, x, z);
     if (Math.abs(lx) <= rp.wid * 0.5 && Math.abs(lz) <= rp.len * 0.5) { h = rampProfile(rp, lz); o.surf = 3; o.rampIdx = i; break; }
@@ -45,9 +62,9 @@ function arenaGround(x, z, o) {
   o.h = h;
   return o;
 }
-function activeRamps() { return MODE === 'arena' ? ARENA_RAMPS : RAMPS; }
+function activeRamps() { return MODE === 'arena' ? ARENA.ramps : RAMPS; }
 function arenaSpawn(id) {
-  const a = (90 + id * 60) * deg, R = 37;
+  const a = (90 + id * 60) * deg, R = ARENA.spawnR || 37;
   const x = ARENA.cx + Math.cos(a) * R, z = ARENA.cz + Math.sin(a) * R;
   return { x, z, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)) };
 }
@@ -55,8 +72,9 @@ function arenaDuration() { return ({ 2: 120, 3: 180, 5: 300 })[SETTINGS.laps] ||
 function stormRadius(t) {
   const d = arenaDuration(), t0 = d * 0.25, t1 = d * 0.82;
   const k = clamp((t - t0) / (t1 - t0), 0, 1);
-  return lerp(ARENA.wallR + 3, ARENA.stormMin, k);
+  return lerp(ARENA.outR, ARENA.stormMin, k);
 }
+const stormOn = () => STATE.stormR < ARENA.outR - 0.1;
 
 // ---------------------------------------------------------------------
 //  visuals
@@ -69,7 +87,16 @@ function captureInto(group, fn) {
   for (const c of scene.children.slice()) if (!before.has(c)) group.add(c);
   scene.add(group);
 }
-let stormWall = null, stormRing = null, stormMat = null, stormFloor = null, stormFloorMat = null;
+for (const id in ARENAS) ARENAS[id].group = new THREE.Group();
+let stormWall = null, stormMat = null, stormFloor = null, stormFloorMat = null;
+// make an arena current; its scenery is built the first time it is chosen
+function useArena(id) {
+  const A = ARENA = ARENAS[id] || ARENAS.snow;
+  if (!stormWall) captureInto(arenaGroup, buildStorm);
+  if (!A.built) { A.built = true; captureInto(A.group, A.deck ? buildIronArena : buildArena); arenaGroup.add(A.group); setNightProps(currentTod.night); }
+  stormMat.uniforms.colA.value.setHex(A.zone.a, THREE.LinearSRGBColorSpace); stormMat.uniforms.colB.value.setHex(A.zone.b, THREE.LinearSRGBColorSpace);
+  Object.assign(stormFloorMat.uniforms.bowl.value, { x: A.flatR, y: A.wallR, z: A.rimH, w: A.octagon ? 1 : 0 });
+}
 
 function createArenaFloorTexture() {
   return canvasTex(2048, 2048, (ctx, w, h) => {
@@ -103,24 +130,7 @@ function createArenaFloorTexture() {
 
 function buildArena() {
   const C = ARENA, R = C.wallR;
-  // --- outer terrain (stands sit on it), hills beyond
-  {
-    const SIZE = 1300, SEG = 170;
-    const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG); geo.rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position, colors = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i) + C.cx, z = pos.getZ(i) + C.cz, r = Math.hypot(x - C.cx, z - C.cz);
-      let h;
-      if (r < R + 1) h = arenaFloorH(x, z) - 0.4;
-      else { const hills = (fbm(x * 0.006, z * 0.006, 4) - 0.45) * 30 + (fbm(x * 0.02 + 7, z * 0.02 - 3, 3) - 0.5) * 5; h = lerp(C.rimH + 0.2, Math.max(C.rimH - 1, hills + 4), smoothstep(85, 190, r)); }
-      pos.setXYZ(i, x, h, z);
-      const shade = 0.94 + vnoise(x * 0.05, z * 0.05) * 0.06;
-      colors[i * 3] = shade * 0.97; colors[i * 3 + 1] = shade * 0.985; colors[i * 3 + 2] = shade;
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3)); geo.computeVertexNormals();
-    const m = snowMat.clone(); m.vertexColors = true;
-    const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; scene.add(mesh);
-  }
+  buildArenaTerrain(R + 1);
   // --- arena floor (radial grid so the bowl and drifts are smooth)
   {
     const rings = []; for (let r = 0; r < C.flatR - 6; r += 1.6) rings.push(r); for (let r = C.flatR - 6; r <= R + 0.6; r += 0.8) rings.push(Math.min(r, R + 0.6));
@@ -212,22 +222,7 @@ function buildArena() {
     crowdPos.forEach((c, k) => { o.position.set(c[0], c[1], c[2]); o.updateMatrix(); cim.setMatrixAt(k, o.matrix); cim.setColorAt(k, new THREE.Color(pal[k % pal.length])); });
     scene.add(cim); crowds.push({ mesh: cim, base: crowdPos });
   }
-  // --- light towers + night light pools
-  {
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3550, roughness: 0.5, metalness: 0.6 });
-    const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1d0, emissiveIntensity: 0.2 });
-    NIGHT_EMISSIVES.push({ mat: headMat, day: 0.2, night: 6.0 });
-    const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
-    for (let k = 0; k < 8; k++) {
-      const a = (k * 45 + 22.5) * deg, rr = R + 19;
-      const x = C.cx + Math.cos(a) * rr, z = C.cz + Math.sin(a) * rr, y = C.rimH;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 24, 8), poleMat); pole.position.set(x, y + 12, z); pole.castShadow = true; scene.add(pole);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.6, 0.8), headMat); head.position.set(x, y + 24, z); head.lookAt(C.cx, 0, C.cz); scene.add(head);
-      const px = C.cx + Math.cos(a) * 30, pz = C.cz + Math.sin(a) * 30;
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), poolMat); pool.rotation.x = -Math.PI / 2; pool.position.set(px, arenaFloorH(px, pz) + 0.08, pz); pool.renderOrder = 2;
-      scene.add(pool); lightPools.push(pool);
-    }
-  }
+  buildArenaLights(R + 19);
   // --- entrance arches in the gaps
   {
     const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1b2438, roughness: 0.45, metalness: 0.6 });
@@ -243,12 +238,56 @@ function buildArena() {
     }
   }
   // --- ramps
-  buildRampMeshes(ARENA_RAMPS, () => 0);
+  buildRampMeshes(C.ramps, () => 0);
+  buildArenaForest(96);
+}
+// outer terrain (stands sit on it), hills beyond
+function buildArenaTerrain(inner) {
+  const C = ARENA;
+  {
+    const SIZE = 1300, SEG = 170;
+    const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG); geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position, colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) + C.cx, z = pos.getZ(i) + C.cz, r = Math.hypot(x - C.cx, z - C.cz);
+      let h;
+      if (r < inner) h = arenaFloorH(x, z) - 0.4;
+      else { const hills = (fbm(x * 0.006, z * 0.006, 4) - 0.45) * 30 + (fbm(x * 0.02 + 7, z * 0.02 - 3, 3) - 0.5) * 5; h = lerp(C.rimH + 0.2, Math.max(C.rimH - 1, hills + 4), smoothstep(85, 190, r)); }
+      pos.setXYZ(i, x, h, z);
+      const shade = 0.94 + vnoise(x * 0.05, z * 0.05) * 0.06;
+      colors[i * 3] = shade * 0.97; colors[i * 3 + 1] = shade * 0.985; colors[i * 3 + 2] = shade;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3)); geo.computeVertexNormals();
+    const m = snowMat.clone(); m.vertexColors = true;
+    const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; scene.add(mesh);
+  }
+}
+function buildArenaLights(dist, pool0) { // pool0: strength of the light spots on the ground
+  const C = ARENA;
+  // --- light towers + night light pools
+  {
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3550, roughness: 0.5, metalness: 0.6 });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1d0, emissiveIntensity: 0.2 });
+    NIGHT_EMISSIVES.push({ mat: headMat, day: 0.2, night: 6.0 });
+    const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a0, transparent: true, opacity: pool0 || 0.5, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    for (let k = 0; k < 8; k++) {
+      const a = (k * 45 + 22.5) * deg, rr = dist;
+      const x = C.cx + Math.cos(a) * rr, z = C.cz + Math.sin(a) * rr, y = C.rimH;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 24, 8), poleMat); pole.position.set(x, y + 12, z); pole.castShadow = true; scene.add(pole);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.6, 0.8), headMat); head.position.set(x, y + 24, z); head.lookAt(C.cx, 0, C.cz); scene.add(head);
+      const px = C.cx + Math.cos(a) * 30, pz = C.cz + Math.sin(a) * 30;
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), poolMat); pool.rotation.x = -Math.PI / 2; pool.position.set(px, arenaFloorH(px, pz) + 0.08, pz); pool.renderOrder = 2;
+      scene.add(pool); lightPools.push(pool);
+    }
+  }
+}
+function buildArenaForest(from) {
+  const C = ARENA;
   // --- forest around
   {
     const r = mulberry32(23), spots = [[], []];
     for (let i = 0; i < 1100; i++) {
-      const a = r() * Math.PI * 2, rad = 96 + Math.sqrt(r()) * 380;
+      const a = r() * Math.PI * 2, rad = from + Math.sqrt(r()) * 380;
       const x = C.cx + Math.cos(a) * rad, z = C.cz + Math.sin(a) * rad;
       const hills = (fbm(x * 0.006, z * 0.006, 4) - 0.45) * 30 + (fbm(x * 0.02 + 7, z * 0.02 - 3, 3) - 0.5) * 5;
       const y = lerp(C.rimH + 0.2, Math.max(C.rimH - 1, hills + 4), smoothstep(85, 190, rad));
@@ -261,44 +300,45 @@ function buildArena() {
       im.castShadow = true; im.receiveShadow = true; scene.add(im); treeMesh.push(im);
     });
   }
+}
+// the zone that shrinks: a wall of snow or fire and a haze on the floor outside the safe circle
+function buildStorm() {
+  const C = ARENA;
   // --- blizzard wall (shrinking safe zone)
   {
     stormMat = new THREE.ShaderMaterial({
-      uniforms: { time: { value: 0 }, power: { value: 0 }, night: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      uniforms: { time: { value: 0 }, power: { value: 0 }, night: { value: 0 }, colA: { value: new THREE.Color() }, colB: { value: new THREE.Color() } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
       vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: `uniform float time,power,night; varying vec2 vUv; varying vec3 vW;
+      fragmentShader: `uniform float time,power,night; uniform vec3 colA,colB; varying vec2 vUv; varying vec3 vW;
         float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
         void main(){ float a=atan(vW.z-${ARENA.cz.toFixed(1)},vW.x-${ARENA.cx.toFixed(1)});
           vec2 p=vec2(a*18.0+time*1.7, vUv.y*5.0-time*0.9);
           float s=n(p)*0.6+n(p*2.3+time*0.5)*0.4;
           float alpha=(1.0-vUv.y)*(0.35+0.65*s)*power*0.75;
-          vec3 col=mix(vec3(0.82,0.9,1.0), vec3(1.0), s);
-          col=mix(col, vec3(0.45,0.55,0.8), night*0.5);
+          vec3 col=mix(colA, colB, s)*mix(1.0, 0.72, night);
           gl_FragColor=vec4(col, alpha);
 #include <colorspace_fragment>
         }`
     });
     stormWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 16, 128, 1, true), stormMat);
     stormWall.position.set(C.cx, 6, C.cz); stormWall.renderOrder = 3; scene.add(stormWall);
-    stormRing = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 128), new THREE.MeshBasicMaterial({ color: 0xff4d4d, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    stormRing.rotation.x = -Math.PI / 2; stormRing.position.set(C.cx, 0.15, C.cz); stormRing.renderOrder = 3; scene.add(stormRing);
     // blizzard haze lying on the floor outside the safe circle (conforms to the bowl in the vertex shader)
     stormFloorMat = new THREE.ShaderMaterial({
-      uniforms: { time: stormMat.uniforms.time, power: { value: 0 }, radius: { value: 60 }, night: stormMat.uniforms.night }, transparent: true, depthWrite: false, fog: false,
-      vertexShader: `varying vec2 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0);
-          float rr=length(w.xz-vec2(${C.cx.toFixed(1)},${C.cz.toFixed(1)})); float t=clamp((rr-${C.flatR.toFixed(1)})/${(C.wallR - C.flatR).toFixed(1)},0.0,1.15);
-          w.y=${C.rimH.toFixed(2)}*t*t+0.45; vW=w.xz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: `uniform float time,power,radius,night; varying vec2 vW;
+      uniforms: { time: stormMat.uniforms.time, power: { value: 0 }, radius: { value: 60 }, night: stormMat.uniforms.night, colA: stormMat.uniforms.colA, colB: stormMat.uniforms.colB, bowl: { value: new THREE.Vector4() } }, transparent: true, depthWrite: false, fog: false,
+      vertexShader: `uniform vec4 bowl; varying vec2 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0);
+          float rr=length(w.xz-vec2(${C.cx.toFixed(1)},${C.cz.toFixed(1)})); float t=clamp((rr-bowl.x)/(bowl.y-bowl.x),0.0,1.15);
+          w.y=bowl.z*t*t+0.45; vW=w.xz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `uniform float time,power,radius,night; uniform vec3 colA,colB; uniform vec4 bowl; varying vec2 vW;
         float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-        void main(){ vec2 d=vW-vec2(${C.cx.toFixed(1)},${C.cz.toFixed(1)}); float rr=length(d); if(rr>${(C.wallR + 0.6).toFixed(1)}) discard;
+        void main(){ vec2 d=vW-vec2(${C.cx.toFixed(1)},${C.cz.toFixed(1)}); float rr=length(d); vec2 q=abs(d); if((bowl.w>0.5 ? max(max(q.x,q.y),(q.x+q.y)*0.70711) : rr)>bowl.y+(bowl.w>0.5?-0.1:0.6)) discard;
           float a=atan(d.y,d.x); vec2 p=vec2(a*9.0+time*0.8, rr*0.25-time*0.6);
           float s=n(p)*0.55+n(p*2.7-time*0.4)*0.45;
           float edge=smoothstep(0.0,1.2,rr-radius)*(1.0-smoothstep(1.2,2.4,rr-radius));
           float body=smoothstep(0.0,5.0,rr-radius);
           float alpha=(body*(0.38+0.34*s)+edge*0.6)*power;
-          vec3 col=mix(vec3(0.85,0.93,1.0),vec3(1.0),s); col=mix(col,vec3(0.5,0.6,0.85),night*0.45);
+          vec3 col=mix(colA,colB,s)*mix(1.0,0.75,night);
           col=mix(col,vec3(1.0,0.35,0.3),edge*0.6);
           gl_FragColor=vec4(col,alpha);
 #include <colorspace_fragment>
@@ -306,16 +346,13 @@ function buildArena() {
     });
     stormFloor = new THREE.Mesh(new THREE.RingGeometry(1, 3.6, 128, 6), stormFloorMat);
     stormFloor.rotation.x = -Math.PI / 2; stormFloor.position.set(C.cx, 0, C.cz); stormFloor.renderOrder = 3; stormFloor.frustumCulled = false; scene.add(stormFloor);
-    setStormVisual(C.wallR + 3, 0);
+    setStormVisual(C.outR, 0);
   }
 }
 function setStormVisual(r, power) {
   if (!stormWall) return;
-  stormWall.scale.set(r, 1, r); stormRing.scale.set(r, r, 1);
+  stormWall.scale.set(r, 1, r);
   stormWall.visible = power > 0.01; stormMat.uniforms.power.value = power;
-  stormRing.material.opacity = 0; stormRing.visible = false; // edge is drawn by the floor haze
   stormFloor.scale.set(r * 0.98, r * 0.98, 1); stormFloor.visible = power > 0.01;
   stormFloorMat.uniforms.power.value = power; stormFloorMat.uniforms.radius.value = r;
-  // follow the floor height roughly: the ring rides above the rim when large
-  stormRing.position.y = (r > ARENA.flatR ? arenaFloorH(ARENA.cx + r, ARENA.cz) : 0) + 0.15;
 }

@@ -97,7 +97,7 @@ const LEAGUES = [
 ];
 const race = (track, laps, tod) => ({ mode: 'race', track, laps, tod });
 const knockoutRound = (track, tod) => ({ mode: 'knockout', track, laps: 3, tod });
-const arenaRound = (min, tod) => ({ mode: 'arena', track: null, laps: min, tod });
+const arenaRound = (min, tod, arena) => ({ mode: 'arena', arena: arena || 'snow', track: null, laps: min, tod });
 const EVENTS = [
   { id: 'e1', lg: 0, name: 'Перший сніг', rounds: [race('ring', 2, 'day')], goal: { k: 'hp', v: 50 } },
   { id: 'e2', lg: 0, name: 'Весна прийшла рано', rounds: [race('thaw', 2, 'day')], goal: { k: 'drift', v: 120 } },
@@ -108,6 +108,7 @@ const EVENTS = [
   { id: 'e6', lg: 1, name: 'Під прожекторами', rounds: [arenaRound(3, 'night')], goal: { k: 'ko', v: 2 } },
   { id: 'e13', lg: 1, name: 'Перші проліски', rounds: [race('spring', 3, 'day')], goal: { k: 'drift', v: 200 } },
   { id: 'e15', lg: 1, name: 'Останній іде пішки', field: 7, rounds: [knockoutRound('oval', 'day')], goal: { k: 'pole' } },
+  { id: 'e18', lg: 1, name: 'Залізом по залізу', rounds: [arenaRound(3, 'sunset', 'iron')], goal: { k: 'chips', v: 300 } },
   { id: 'c2', lg: 1, name: 'Кубок області', rounds: [race('thaw', 2, 'day'), arenaRound(2, 'sunset'), race('ring', 3, 'night')] },
   { id: 'e7', lg: 2, name: 'Болотний марафон', rounds: [race('thaw', 5, 'day')], goal: { k: 'drift', v: 400 } },
   { id: 'e8', lg: 2, name: 'Кільце на витривалість', rounds: [race('ring', 5, 'sunset')], goal: { k: 'ko', v: 1 } },
@@ -119,6 +120,7 @@ const EVENTS = [
   { id: 'e12', lg: 3, name: 'Чистий лід', rounds: [race('ring', 3, 'day')], goal: { k: 'chips', v: 250 } },
   { id: 'e14', lg: 3, name: 'Прощавай, зимо', rounds: [race('spring', 5, 'sunset')], goal: { k: 'hp', v: 50 } },
   { id: 'e17', lg: 3, name: 'Лишиться один', field: 15, rounds: [knockoutRound('oval', 'night')], goal: { k: 'ko', v: 1 } },
+  { id: 'e19', lg: 3, name: 'Хто тримає другий поверх', rounds: [arenaRound(5, 'night', 'iron')], goal: { k: 'ko', v: 3 } },
   { id: 'c4', lg: 3, name: 'Гран-прі Зими', rounds: [race('spring', 3, 'day'), race('thaw', 3, 'sunset'), arenaRound(3, 'night'), race('thaw', 3, 'night')] }
 ];
 const eventById = Object.fromEntries(EVENTS.map(e => [e.id, e]));
@@ -200,8 +202,8 @@ function rivalProfile(id) { const r = rivalById[id], s = CAREER.rivals[id]; retu
 let RUN = null;  // { e, round, spec } while a career race is on
 let HELD = null; // quick-race settings put aside while an event sets its own
 function holdSettings(spec) {
-  if (!HELD) HELD = { track: SETTINGS.track, laps: SETTINGS.laps, tod: SETTINGS.tod, mode: SETTINGS.mode };
-  Object.assign(SETTINGS, { track: spec.track || SETTINGS.track, laps: spec.laps, tod: spec.tod, mode: spec.mode });
+  if (!HELD) HELD = { track: SETTINGS.track, arena: SETTINGS.arena, laps: SETTINGS.laps, tod: SETTINGS.tod, mode: SETTINGS.mode };
+  Object.assign(SETTINGS, { track: spec.track || SETTINGS.track, arena: spec.arena || SETTINGS.arena, laps: spec.laps, tod: spec.tod, mode: spec.mode });
 }
 function releaseSettings() { if (HELD) { Object.assign(SETTINGS, HELD); HELD = null; } RUN = null; }
 

@@ -163,8 +163,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .modes,.cars,.seg{display:flex;padding:2px;border-radius:6px;background:var(--raise)}
 .modes button,.cars button,.seg button{flex:1;min-height:28px;padding:0 5px;border-radius:4px;font-size:14px;font-weight:600;color:var(--mut);white-space:nowrap}
 .modes .on,.cars .on,.seg .on{background:#fff;color:var(--ink);font-weight:700}
-#track-row,#cars-row{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--mut)}
-#track-row .seg,#cars-row .seg{flex:1}
+#track-row,#cars-row,#arena-row{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--mut)}
+#track-row .seg,#cars-row .seg,#arena-row .seg{flex:1}
 .no-laps .laps-opt{display:none}
 #car-info{margin-top:8px}
 #car-info p{color:var(--mut);margin-bottom:6px}
@@ -391,8 +391,8 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 .compact .modes{background:var(--plate);align-self:stretch}
 .compact .modes button,.compact .cars button{min-height:34px}
 .compact .s-modes{width:100%;max-width:340px}
-.compact #track-row span{display:none}.compact #cars-row{color:var(--txt)}.compact #cars-row span{padding:4px 7px;border-radius:5px;background:var(--plate)}
-.compact #track-row .seg,.compact #cars-row .seg{background:var(--plate)}
+.compact #track-row span,.compact #arena-row span{display:none}.compact #cars-row{color:var(--txt)}.compact #cars-row span{padding:4px 7px;border-radius:5px;background:var(--plate)}
+.compact #track-row .seg,.compact #cars-row .seg,.compact #arena-row .seg{background:var(--plate)}
 .compact #surface{min-width:0;padding-left:5px}
 .compact #menu-stage{display:block;flex:1;min-height:0;touch-action:none}
 .compact .swatches{justify-content:space-between;padding:3px 6px}
@@ -540,6 +540,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
         <button class="mode" data-mode="arena">Арена</button>
       </div>
       <div id="track-row"><span>Траса</span><div class="seg" id="track-seg" data-opt="track"></div></div>
+      <div id="arena-row"><span>Арена</span><div class="seg" id="arena-seg" data-opt="arena"></div></div>
       <div id="cars-row"><span>Учасників</span><div class="seg" data-opt="cars"><button data-v="6">6</button><button data-v="8">8</button><button data-v="12">12</button><button data-v="16">16</button></div></div>
     </div>
     <div id="menu-stage"></div>
@@ -572,6 +573,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
         <div><b>Дрифт:</b> до +150 за занос. Що довше й крутіше, то більше. Удар спалює незараховане.</div>
         <div><b>Фішки:</b> +35 на трасі, +80 у повітрі. Таран у бік або ззаду: від +25 до +60.</div>
         <div><b>Виживання:</b> +150 за фініш живим, останній живий +400.</div>
+        <div><b>Залізна арена:</b> помаранчеві заїзди ведуть на другий поверх. Жовті катапульти закидають туди з розгону від 60 км/год. Униз можна через люк посередині.</div>
         <div><b>Асфальт:</b> найкраще тримає і гальмує, але зрив різкий.</div>
         <div><b>Болото:</b> в'язне й гальмує, а брудні шини ще трохи ковзають на твердому. Рятує турбо або смуга гравію збоку.</div>
         <div><b>Гравій:</b> м'який занос, довше гальмування.</div>

@@ -8,7 +8,7 @@ const coins = (n) => `<span class="coin">${num(n)}</span>`;
 const starSvg = (on, cls) => `<svg class="star ${on ? 'on' : ''} ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.9 6.3 6.8.8-5 4.7 1.3 6.8L12 17.7l-6 3.4 1.3-6.8-5-4.7 6.8-.8z"/></svg>`;
 const starRow = (mask) => `<span class="stars" aria-label="Зірок: ${starCount(mask)} з 3">${[0, 1, 2].map(i => starSvg(mask >> i & 1)).join('')}</span>`;
 const swatch = (c, attrs, cls) => `<button class="sw ${cls || ''}" ${attrs} style="background:linear-gradient(135deg,${cssHex(c.p)} 55%,${cssHex(c.a)} 55%)"></button>`;
-const placeText = (e, round) => { const s = e.rounds[round || 0], many = e.field ? `, ${e.field + 1} авто` : ''; return s.mode === 'arena' ? `Арена, ${s.laps} хв` : s.mode === 'knockout' ? `Вибування, ${TRACK_DEFS[s.track].name}${many}` : `${TRACK_DEFS[s.track].name}, ${s.laps} ${s.laps < 5 ? 'кола' : 'кіл'}${many}`; };
+const placeText = (e, round) => { const s = e.rounds[round || 0], many = e.field ? `, ${e.field + 1} авто` : ''; return s.mode === 'arena' ? `${ARENAS[s.arena].name} арена, ${s.laps} хв` : s.mode === 'knockout' ? `Вибування, ${TRACK_DEFS[s.track].name}${many}` : `${TRACK_DEFS[s.track].name}, ${s.laps} ${s.laps < 5 ? 'кола' : 'кіл'}${many}`; };
 const TOD_NAMES = { day: 'день', sunset: 'захід', night: 'ніч' };
 
 const CUI = { tab: 'events', event: null, rival: null, car: null, resetArmed: false, league: null };
@@ -91,7 +91,7 @@ function eventsHtml() {
   }).join('');
 }
 // the place of the race, tinted when the race is at another time of day than the picture
-const artOf = (e, round) => { const s = e.rounds[round] || e.rounds[0], k = s.mode === 'arena' ? 'arena' : s.track; return `art-${k} tod-${s.tod}`; };
+const artOf = (e, round) => { const s = e.rounds[round] || e.rounds[0], k = s.mode === 'arena' ? (s.arena === 'iron' ? 'iron' : 'arena') : s.track; return `art-${k} tod-${s.tod}`; };
 function eventHtml(e, open) {
   const mask = CAREER.stars[e.id] || 0, lock = eventLock(e), cup = CAREER.cup && CAREER.cup.id === e.id ? CAREER.cup : null;
   const where = isCup(e) ? `Кубок, заїздів: ${e.rounds.length}` : `${placeText(e)}, ${TOD_NAMES[e.rounds[0].tod]}`;

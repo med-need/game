@@ -77,6 +77,7 @@ function emitSurfaceSpray(surf, x, y, z, vx, vz, strength, slide) {
     fxAlpha.spawn(px, y + 0.2, pz, vx * 0.2 + j() * 0.6, 0.8 + Math.random() * 1.2, vz * 0.2 + j() * 0.6, 0.42, 0.37, 0.31, 0.7 + Math.random() * 0.6, 0.4, 0.5 + Math.random() * 0.4, 2.4, 0.3, 1.4);
     if (Math.random() < 0.5) fxAlpha.spawn(px, y + 0.1, pz, vx * 0.4 + j(), 2 + Math.random() * 3, vz * 0.4 + j(), 0.2, 0.18, 0.16, 0.5, 16, 0.1 + Math.random() * 0.08, 0, 1, 0.2);
   } else if (surf === ASPHALT) { if (slide > 0.55) fxAlpha.spawn(px, y + 0.2, pz, vx * 0.12 + j() * 0.3, 0.6 + Math.random() * 0.8, vz * 0.12 + j() * 0.3, 0.72, 0.74, 0.77, 0.8 + Math.random() * 0.6, -0.4, 0.6 + Math.random() * 0.4, 2.6, 0.26 * slide, 1.2); }
+  else if (surf === STEEL) { if (slide > 0.55 && Math.random() < 0.6) fxAdd.spawn(px, y + 0.1, pz, vx * 0.3 + j() * 1.4, 1 + Math.random() * 2.5, vz * 0.3 + j() * 1.4, 3, 1.8, 0.6, 0.2 + Math.random() * 0.2, 14, 0.11, -0.2, 1, 0.5); }
   else emitSnowSpray(x, y, z, vx, vz, 1, s);
 }
 function emitSparks(x, y, z, count, speed) {
@@ -97,9 +98,9 @@ function emitSmoke(x, y, z, shade, scale) {
 function emitTurboFlame(x, y, z, fx, fz) {
   fxAdd.spawn(x, y, z, -fx * 8 + (Math.random() - 0.5), (Math.random() - 0.5) * 0.6, -fz * 8 + (Math.random() - 0.5), 0.6, 1.4, 3.0, 0.12 + Math.random() * 0.06, 0, 0.45, -1.5, 1, 0);
 }
-function emitSnowRing(x, y, z, k) {
-  const n = Math.round(18 * (k || 1));
-  for (let i = 0; i < n; i++) { const a = i / n * 6.283; fxAlpha.spawn(x + Math.cos(a) * 1.4, y + 0.2, z + Math.sin(a) * 1.4, Math.cos(a) * 7, 1.6 + Math.random(), Math.sin(a) * 7, 0.96, 0.98, 1, 0.6, 5, 0.7, 2.4, 0.9, 2.5); }
+function emitSnowRing(x, y, z, k, dust) { // dust: hard ground gives a thin grey puff instead of snow
+  const n = Math.round(18 * (k || 1)), c = dust ? 0.55 : 0.96;
+  for (let i = 0; i < n; i++) { const a = i / n * 6.283; fxAlpha.spawn(x + Math.cos(a) * 1.4, y + 0.2, z + Math.sin(a) * 1.4, Math.cos(a) * 7, 1.6 + Math.random(), Math.sin(a) * 7, c, c + 0.02, c + 0.04, 0.6, 5, 0.7, 2.4, dust ? 0.35 : 0.9, 2.5); }
 }
 function emitExplosion(x, y, z) {
   for (let k = 0; k < 60; k++) { const a = Math.random() * 6.283, sp = 3 + Math.random() * 15;
@@ -226,7 +227,7 @@ function stepDebris(dt) {
     if (d.life > 25) { scene.remove(d.mesh); debrisList.splice(i, 1); continue; }
     if (d.rest) continue;
     d.vy -= GRAVITY * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
-    const g = groundAt(d.x, d.z, d.hint, _gD); d.hint = g.idx;
+    const g = groundAt(d.x, d.z, d.hint, _gD, d.y + 0.5); d.hint = g.idx;
     if (d.y < g.h + 0.15) {
       d.y = g.h + 0.15; d.vy *= -0.35; d.vx *= 0.7; d.vz *= 0.7; d.wx *= 0.6; d.wy *= 0.6; d.wz *= 0.6;
       if (Math.abs(d.vy) < 0.6 && Math.hypot(d.vx, d.vz) < 0.4) d.rest = true;
