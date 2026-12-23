@@ -67,10 +67,10 @@ const DIFFICULTY = {
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
   carClass: 1, color: 0, track: 'thaw', arena: 'iron', arenaRule: 'battle', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
-  quality: 'auto', camera: 2, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null
+  quality: 'auto', camera: 2, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null, pupils: true
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 if (SETTINGS.steering === 'split') SETTINGS.steering = 'buttons'; // the two-hand layout of 3.7.1 is gone
-if (!SETTINGS.chaseCam) { SETTINGS.chaseCam = true; SETTINGS.camera = 2; } // once: everybody starts behind the car since 3.7.2, a later choice is kept
+if (!SETTINGS.chaseCam) { SETTINGS.chaseCam = true; SETTINGS.camera = 2; } // once: everybody starts behind the car since 3.8.1, a later choice is kept
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // the world: 'race' | 'arena'. SETTINGS.mode adds the rules: 'knockout' is driven on the race tracks
 function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(HELD ? { ...SETTINGS, ...HELD } : SETTINGS)); } catch (e) {} }
 

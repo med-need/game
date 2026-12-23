@@ -808,6 +808,7 @@ class Racer {
     if (along < -4) this.wrongWayTimer += dt; else this.wrongWayTimer = Math.max(0, this.wrongWayTimer - dt * 2);
   }
   completeLap() {
+    if (this.watch) this.watch.lap(STATE.elapsed - this.lapStart);
     if (QUALI) return finishQuali();
     const lapTime = STATE.elapsed - this.lapStart; this.lapStart = STATE.elapsed;
     this.lastLap = lapTime; if (!this.bestLap || lapTime < this.bestLap) { this.bestLap = lapTime; if (this.isPlayer && this.lap >= 1) showToast(`Коло ${fmtTime(lapTime)}`, 'good'); }
@@ -858,7 +859,7 @@ class Racer {
       dmg *= 0.25;
       if (this.isPlayer && rawAmount > 4) { triggerHitFlash(true); spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, 'Броня', '#38bdf8'); }
     } else if (this.isPlayer && dmg > 4 && !silent) triggerHitFlash(false);
-    if (attacker && attacker !== this) { this.lastHitBy = attacker; this.lastHitTime = STATE.elapsed; if (this.brain) this.brain.onHit(attacker, dmg); this.tookFrom[attacker.id] = (this.tookFrom[attacker.id] || 0) + dmg; if (attacker.isPlayer && dmg > 7) rivalSays(this, 'hit'); }
+    if (attacker && attacker !== this) { this.lastHitBy = attacker; this.lastHitTime = STATE.elapsed; if (attacker.watch) attacker.watch.hit(this); if (attacker.brain && attacker.brain.pupil) attacker.brain.pupil.struck(this); if (this.brain) this.brain.onHit(attacker, dmg); this.tookFrom[attacker.id] = (this.tookFrom[attacker.id] || 0) + dmg; if (attacker.isPlayer && dmg > 7) rivalSays(this, 'hit'); }
     this.hp = Math.max(0, this.hp - dmg);
     const at = worldPoint && dmg > 2 ? this.worldToLocalPoint(worldPoint, new THREE.Vector3()) : null;
     if (NET.race) emit({ k: 'dmg', i: this.nid, z: zone, d: dmg, at: at && at.toArray(), by: attacker ? attacker.nid : -1 });

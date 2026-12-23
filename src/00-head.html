@@ -198,6 +198,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .hint b{color:var(--txt);font-weight:700}
 .rules{font-size:13px;color:var(--mut);line-height:1.4;display:grid;gap:5px;padding-top:6px}
 .rules b{color:var(--txt)}
+#pupil-note{font-size:13px;color:var(--mut);line-height:1.4;display:grid;gap:8px;justify-items:start}#pupil-note b{color:var(--txt)}#pupil-note p{margin:0}#pupil-note .ghost{min-height:36px}
 details summary{cursor:pointer;color:var(--mut)}
 
 /* ---------- room for friends ---------- */
@@ -605,7 +606,9 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
         <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button></div>
         <label>Стабілізація</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
         <label>Графіка</label><div class="seg" data-opt="quality"><button data-v="auto">Авто</button><button data-v="high">Висока</button><button data-v="medium">Середня</button><button data-v="low">Швидка</button></div>
+        <label>Учні</label><div class="seg" data-opt="pupils"><button data-v="true">Вчаться у вас</button><button data-v="false">Вимкнено</button></div>
     </div>
+    <div id="pupil-note"></div>
     <details>
       <summary>Правила та очки</summary>
       <div class="rules">

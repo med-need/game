@@ -64,7 +64,8 @@ function holdSlide(car, turn, dist, fast) {
 const leadingHuman = () => allRacers.filter(r => r.human && r.alive).sort((a, b) => b.totalProgress - a.totalProgress)[0];
 const _cqA = { ..._cq };
 class BotBrain {
-  constructor(car, prof) { this.car = car; this.prof = prof; this.reset(); }
+  constructor(car, prof) { this.car = car; this.prof = prof; this.pupil = prof.pupil && pupilsOn() ? new Pupil(this, prof) : null; this.reset(); }
+  get line() { return this.pupil ? this.pupil.line : RL; } // a pupil keeps to the player's line, see 62-pupils.js
   reset() {
     this.goal = 'race'; this.target = null; this.goalScore = 0;
     this.plannedLane = this.car.lateral || 0; this.chosenLane = this.plannedLane;
@@ -113,24 +114,26 @@ class BotBrain {
     let nc = null, ncd = 1e9;
     for (const c of chips) { if (!c.active || c.isMega || c.vy || c.cut) continue; const ds = this.dsTo(c.trackIdx); if (ds > 6 && ds < 75 && ds < ncd) { ncd = ds; nc = c; } }
     if (nc) { const u = P.chipBias * 0.95 * (1 - Math.abs(nc.lat - this.plannedLane) / 22) + cur('chip', nc); if (u > bestU) { bestU = u; best = 'chip'; bestT = nc; } }
+    if (this.pupil) { const p = { goal: best, t: bestT, u: bestU }; if (['attack', 'chip', 'ramp'].some(g => g === best && this.pupil.knows(g === 'attack' ? 'hit' : g))) Object.assign(p, { goal: 'race', t: null, u: 1 }); this.pupil.think(p); best = p.goal; bestT = p.t; bestU = p.u; }
     this.goal = best; this.target = bestT; this.goalScore = bestU;
     this.takeRamp = best === 'ramp' ? bestT : (this.takeRamp && this.dsTo(this.takeRamp.trackIdx) > -8 && this.dsTo(this.takeRamp.trackIdx) < 40 ? this.takeRamp : null);
   }
 
   drive(dt) {
     const car = this.car, P = this.prof, dc = DIFFICULTY[SETTINGS.difficulty];
+    if (this.pupil) this.pupil.refresh();
     this.thinkTimer -= dt;
     if (this.thinkTimer <= 0) { this.thinkTimer = 0.18 + dc.reaction * 0.6 + Math.random() * 0.08; this.think(); }
     const v = car.speed, C = TRACK.cut;
     if (C) { // the few who know the bog road make up their mind before every pass
       const da = this.dsTo(C.i0);
-      if (!car.onCut && da > 12 && da < 110 && this.cutLap !== car.lap) { this.cutLap = car.lap; this.viaCut = !!P.cut && car.hp > 30 && Math.random() < 0.7; }
+      if (!car.onCut && da > 12 && da < 110 && this.cutLap !== car.lap) { this.cutLap = car.lap; this.viaCut = car.hp > 30 && Math.random() < (this.pupil && this.pupil.cut >= 0 ? this.pupil.cut : P.cut ? 0.7 : 0); }
       if (this.viaCut && !car.onCut && da < -(C.in * C.step + 25)) this.viaCut = false;
       if (car.onCut || (this.viaCut && da < 60)) return this.driveCut(dt, da);
     }
-    const look = Math.round(clamp(7 + v * 0.42, 8, 28) / SAMPLE_LEN);
+    const look = Math.round((this.pupil && this.pupil.bins ? clamp(6 + v * 0.3, 8, 20) : clamp(7 + v * 0.42, 8, 28)) / SAMPLE_LEN);
     const lookIdx = idxWrap(car.trackIdx + look);
-    let desired = RL.off[lookIdx];
+    let desired = this.line.off[lookIdx];
     let attackTarget = null;
 
     // ---- goal → desired lane ----
@@ -145,7 +148,7 @@ class BotBrain {
       const predLat = t.lateral + (t.vel.x * trackRights[t.trackIdx].x + t.vel.z * trackRights[t.trackIdx].z) * lead;
       desired = ds < 4 ? predLat + Math.sign(predLat - car.lateral) * 1.2 : predLat;
     } else if (this.goal === 'defend' && t) {
-      desired = lerp(RL.off[lookIdx], t.lateral, 0.75);
+      desired = lerp(this.line.off[lookIdx], t.lateral, 0.75);
     }
     if (this.takeRamp) { const ds = this.dsTo(this.takeRamp.trackIdx); if (ds < 75 && ds > -6) desired = this.takeRamp.lat; }
 
@@ -180,9 +183,9 @@ class BotBrain {
     // ---- speed target ----
     let vt = Infinity;
     const brakeLook = Math.round(clamp(v * 1.4, 10, 80) / SAMPLE_LEN);
-    for (let k = 0; k <= brakeLook; k += 2) vt = Math.min(vt, RL.vmax[idxWrap(car.trackIdx + k)] + k * SAMPLE_LEN * 0.18);
+    for (let k = 0; k <= brakeLook; k += 2) vt = Math.min(vt, this.line.vmax[idxWrap(car.trackIdx + k)] + k * SAMPLE_LEN * 0.18);
     vt *= dc.pace * P.skill * (car.cls.top / 44.5) ** 0.5 * (car.cls.pace || 1);
-    vt *= 1 - Math.min(0.25, Math.abs(this.plannedLane - RL.off[lookIdx]) * 0.012);
+    vt *= 1 - Math.min(0.25, Math.abs(this.plannedLane - this.line.off[lookIdx]) * 0.012);
     if (attackTarget && this.dsTo(attackTarget.trackIdx) < 18) vt *= 1.08;
     if (this.takeRamp) { const ds = this.dsTo(this.takeRamp.trackIdx); if (ds > 0 && ds < 60) vt = Math.max(vt, 30); }
     // rubber band relative to the player (only easy/normal)
@@ -196,7 +199,8 @@ class BotBrain {
 
     // ---- steering: pure pursuit on the planned lane ----
     const p = trackPoints[lookIdx], r = trackRights[lookIdx];
-    return this.follow(dt, p.x + r.x * this.plannedLane, p.z + r.z * this.plannedLane, vt, RL.vmax[idxWrap(car.trackIdx + Math.round(60 / SAMPLE_LEN))], attackTarget);
+    const lane = this.pupil ? this.pupil.trim(this.plannedLane, this.plannedLane - this.line.off[lookIdx]) : this.plannedLane;
+    return this.follow(dt, p.x + r.x * lane, p.z + r.z * lane, vt, this.line.vmax[idxWrap(car.trackIdx + Math.round(60 / SAMPLE_LEN))], attackTarget);
   }
 
   // the bog road: approach lane, then its centre line, then back onto the racing line
@@ -213,7 +217,7 @@ class BotBrain {
     }
     let x, z;
     if (u < 0) { const i = idxWrap(car.trackIdx + Math.round(look / SAMPLE_LEN)), p = trackPoints[i], r = trackRights[i]; const l = lerp(C.lat0, car.lateral, clamp((da - 15) / 60, 0, 1)); x = p.x + r.x * l; z = p.z + r.z * l; }
-    else if (u > C.len) { const i = idxWrap(C.i1 + Math.round((u - C.len) / SAMPLE_LEN)), p = trackPoints[i], r = trackRights[i], l = lerp(C.lat1, RL.off[i], clamp((u - C.len) / 25, 0, 1)); x = p.x + r.x * l; z = p.z + r.z * l; }
+    else if (u > C.len) { const i = idxWrap(C.i1 + Math.round((u - C.len) / SAMPLE_LEN)), p = trackPoints[i], r = trackRights[i], l = lerp(C.lat1, this.line.off[i], clamp((u - C.len) / 25, 0, 1)); x = p.x + r.x * l; z = p.z + r.z * l; }
     else { const f = u / C.step, i = Math.min(C.n - 1, Math.floor(f)), p = C.points[i], q = C.points[i + 1], r = C.rights[i]; x = lerp(p.x, q.x, f - i) + r.x * off; z = lerp(p.z, q.z, f - i) + r.z * off; }
     // speed: braking into the bends of the side road
     if (!C.vmax) {
@@ -223,7 +227,7 @@ class BotBrain {
     }
     const cu = on ? c.u : -Math.max(0, da);
     if (cu > -40) { const i = clamp(Math.round(Math.max(0, cu) / C.step), 0, C.n); vt = Math.min(vt, Math.sqrt(C.vmax[i] ** 2 + 2 * 7 * Math.max(0, -cu))); }
-    if (!on) for (let k = 0; k <= 20; k += 2) vt = Math.min(vt, RL.vmax[idxWrap(car.trackIdx + k)] + k * SAMPLE_LEN * 0.18);
+    if (!on) for (let k = 0; k <= 20; k += 2) vt = Math.min(vt, this.line.vmax[idxWrap(car.trackIdx + k)] + k * SAMPLE_LEN * 0.18);
     vt *= dc.pace * P.skill * (car.cls.pace || 1);
     this.plannedLane = this.chosenLane = car.onCut ? C.lat1 : car.lateral;
     return this.follow(dt, x, z, vt, 0, null);
@@ -231,8 +235,8 @@ class BotBrain {
 
   // throw the car sideways through a tight bend. One roll of the dice per bend, by the driver's taste
   slideBend(gx, gz, vt, alpha, prey) {
-    const car = this.car, v = car.speed, i = car.trackIdx; let k = 0; for (let j = 2; j <= 8; j += 2) k = Math.max(k, RL.curv[idxWrap(i + j)]);
-    if (k < 1 / 75) { if (this.bend) this.bend = 0; } else if (!this.bend) this.bend = Math.random() < driftTaste(this.prof) ? 1 : -1;
+    const car = this.car, v = car.speed, i = car.trackIdx; let k = 0; for (let j = 2; j <= 8; j += 2) k = Math.max(k, this.line.curv[idxWrap(i + j)]);
+    if (k < 1 / 75) { if (this.bend) this.bend = 0; } else if (!this.bend) this.bend = Math.random() < (this.pupil ? this.pupil.bendTaste() : driftTaste(this.prof)) ? 1 : -1;
     const turn = wrapAngle(Math.atan2(gx - car.pos.x, gz - car.pos.z) - Math.atan2(car.vel.x, car.vel.z)), dist = Math.hypot(gx - car.pos.x, gz - car.pos.z);
     if (!car.drifting) {
       const tight = v * v * k > SLIDE.from * car.mu;
@@ -278,6 +282,8 @@ class BotBrain {
     if (car.superLeft > 0) { if (Math.abs(alpha) > 0.25 || v > vt + 1) this.rest = 0.9; turbo = this.rest <= 0; } // once lit, let it burn, off for a bend and on again after it
     else if (car.superReady()) turbo = throttle > 0.9 && Math.abs(alpha) < 0.12 && ahead > v + 3 && v > 12; // a full supernitro waits for a straight
 
+    if (this.pupil && !car.superReady()) { const b = this.pupil.bin(2); if (b) turbo = b[4] > 0.15 ? turbo || car.turbo > 10 && Math.abs(alpha) < 0.35 && brake === 0 : turbo && (b[4] > 0.06 || !!attackTarget); if (turbo) throttle = 1; } // nitro where the player burns it
+
     // ---- stuck / wrong way recovery ----
     const along = F.x * car.trackTx + F.z * car.trackTz;
     if (this.reverseTimer > 0) {
@@ -298,7 +304,7 @@ class BotBrain {
 //  wall / storm / obstacle avoidance, ramp runs, handbrake turns
 // =====================================================================
 class ArenaBrain {
-  constructor(car, prof) { this.car = car; this.prof = prof; this.reset(); }
+  constructor(car, prof) { this.car = car; this.pupil = prof.pupil && pupilsOn() && !isDoom() ? new Pupil(this, prof) : null; this.prof = this.pupil ? this.pupil.prof() : prof; this.reset(); }
   reset() {
     this.goal = 'roam'; this.target = null; this.goalScore = 0;
     this.thinkTimer = Math.random() * 0.3; this.stuckTimer = 0; this.reverseTimer = 0; this.stuckCount = 0; this.grudge = {};
@@ -344,6 +350,7 @@ class ArenaBrain {
       let sc = P.agg * dc.aggMul * styleK * 1.15;
       sc *= 1 + (o.hp < 40 ? 0.7 : 0) + (car.ramTimer > 0 ? 0.8 : 0) + Math.min(1.2, (this.grudge[o.id] || 0) * 0.025) + (o.isPlayer ? 0.15 + spite(P) : 0) + (o.totalPoints >= leaderPts && leaderPts > 0 ? 0.2 : 0);
       sc /= 1 + d / 45;
+      if (this.pupil) sc *= this.pupil.keen('hit', () => rivalView(car, o, placeOf(car, o.pos.x, o.pos.z)));
       if (car.hp < 35 && car.armorTimer <= 0) sc *= 0.45;
       if (o.armorTimer > 0) sc *= 0.35;
       if (o.ramTimer > 0 && car.ramTimer <= 0) sc *= 0.6;
@@ -357,28 +364,28 @@ class ArenaBrain {
     for (const c of chips) {
       if (!c.active || c.isMega || c.vy || !inSafe(c.x, c.z)) continue;
       const d = this.cost(c.x, c.z, c.y); if (d > 50) continue;
-      const u = P.chipBias * 0.8 * (1 - d / 65) + cur('chip', c);
+      const u = P.chipBias * 0.8 * (1 - d / 65) * (this.pupil ? this.pupil.keenThing(c, 'chip') : 1) + cur('chip', c);
       if (u > bestU) { bestU = u; best = 'chip'; bestT = c; }
     }
     // offensive pick-ups when healthy
     if (car.hp >= 45) for (const b of bonuses) {
       if (!b.active || !inSafe(b.x, b.z)) continue;
       const want = b.def.type === 'ram' ? 0.5 + P.agg * 0.4 : b.def.type === 'turbo' ? (car.turbo < 40 ? 0.55 : 0.2) : b.def.type === 'armor' ? 0.45 : 0.15;
-      const u = want * (1 - this.cost(b.x, b.z, b.y) / 70) + cur('bonus', b);
+      const u = want * (1 - this.cost(b.x, b.z, b.y) / 70) * (this.pupil ? this.pupil.keenThing(b, b.def.type) : 1) + cur('bonus', b);
       if (u > bestU) { bestU = u; best = 'bonus'; bestT = b; }
     }
     // ramp runs for the mega chips
     for (const r of ARENA.ramps) {
       if (r.way || !inSafe(r.x, r.z)) continue;
       const mega = chips.find(c => c.isMega && c.rampRef === r && c.active);
-      const u = P.rampBias * 0.75 + (mega ? 0.25 : -0.2) - this.cost(r.x, r.z, r.y + 1) / 140 + cur('ramp', r);
+      const u = P.rampBias * 0.75 * (this.pupil ? this.pupil.keenThing(r, 'ramp') : 1) + (mega ? 0.25 : -0.2) - this.cost(r.x, r.z, r.y + 1) / 140 + cur('ramp', r);
       if (u > bestU) { bestU = u; best = 'ramp'; bestT = r; }
     }
     // the second floor is worth a visit now and then: good pick-ups, and a jump down on somebody's roof
     if (ARENA.deck) {
       const up = onUpperFloor(car.pos.y); if (up) this.upAt = STATE.elapsed;
       const spot = this.deckSpot || (this.deckSpot = { x: ARENA.cx, z: ARENA.cz + 11, y: ARENA.deck.h + 1, active: true });
-      const u = up ? 0 : (0.4 + P.rampBias * 0.5) * clamp((STATE.elapsed - this.upAt) / 16, 0, 1.15) - this.cost(spot.x, spot.z, spot.y) / 260 + cur('climb', spot);
+      const u = up ? 0 : (0.4 + P.rampBias * 0.5) * (this.pupil ? Math.min(1.3, this.pupil.keenThing(ARENA.ramps[0], 'ramp')) : 1) * clamp((STATE.elapsed - this.upAt) / 16, 0, 1.15) - this.cost(spot.x, spot.z, spot.y) / 260 + cur('climb', spot);
       if (u > bestU && car.hp > 25) { bestU = u; best = 'climb'; bestT = spot; }
     }
     this.goal = best; this.target = bestT; this.goalScore = bestU;
@@ -532,7 +539,7 @@ class ArenaBrain {
     }
     const rearSlip = (car.wheelState[2].slip + car.wheelState[3].slip) * 0.5;
     if (rearSlip > 0.7 && throttle > 0 && !handbrake) throttle = 0.6;
-    if (aim && car.turbo > 30 && Math.abs(alpha) < 0.14 && this.dist(aim.pos.x, aim.pos.z) < 34) turbo = true;
+    if (aim && car.turbo > 30 && Math.abs(alpha) < 0.14 && this.dist(aim.pos.x, aim.pos.z) < 34 && !(this.pupil && this.pupil.nitro >= 0 && this.wobblePhase % 5 / 5 > this.pupil.nitro)) turbo = true; // a pupil: for the share of the time the player does
     if (car.superLeft > 0) turbo = Math.abs(alpha) < 0.3 && brake === 0;
     else if (car.superReady() && aim && throttle > 0.9 && Math.abs(alpha) < 0.12 && this.dist(aim.pos.x, aim.pos.z) < 45) turbo = true;
     if (launching && car.turbo > 15 && Math.abs(alpha) < 0.12 && v < 34) turbo = true;
