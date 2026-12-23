@@ -130,7 +130,7 @@ function updatePickups(dt) {
         r.ptsChips += c.points;
         if (r.isPlayer) { audio.playChip(c.isMega); spawnDamagePopup(r.pos.x, r.pos.y + 2.4, r.pos.z, `+${c.points}`, c.isMega ? '#ff8a3d' : '#facc15'); }
         if (NET.race) emit({ k: 'pick', i: r.nid, c: c.uid });
-        takeChip(c); break;
+        if (r.watch) r.watch.took(c); takeChip(c); break;
       }
     }
   }
@@ -146,7 +146,7 @@ function updatePickups(dt) {
         else if (t === 'turbo') r.turbo = 100; else if (t === 'ram') r.ramTimer = 9;
         if (r.isPlayer) { audio.playBonus(); showToast(b.def.name, 'good'); }
         if (NET.race) emit({ k: 'bonus', i: r.nid, b: bonuses.indexOf(b) });
-        takeBonus(b, r); break;
+        if (r.watch) r.watch.took(b); takeBonus(b, r); break;
       }
     }
   }
@@ -498,7 +498,7 @@ function buildMenu() {
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.opt;
     seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-      let v = b.dataset.v; if (key === 'laps' || key === 'camera' || key === 'cars') v = +v; if (key === 'autoGas') { setAutoGas(v === 'true'); return; } if (key === 'sound') { if (SETTINGS.sound !== (v === 'true')) toggleSound(); return; }
+      let v = b.dataset.v; if (key === 'laps' || key === 'camera' || key === 'cars') v = +v; if (key === 'autoGas') { setAutoGas(v === 'true'); return; } if (key === 'pupils') v = v === 'true'; if (key === 'sound') { if (SETTINGS.sound !== (v === 'true')) toggleSound(); return; }
       if (key === 'arena') { if (v !== SETTINGS.arena) setArena(v); return; }
       if (key === 'track') { if (v !== SETTINGS.track) setTrack(v); return; }
       SETTINGS[key] = v; saveSettings(); syncMenu();
@@ -518,6 +518,7 @@ function syncMenu() {
   document.querySelectorAll('.seg[data-opt]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(seg.dataset.opt === 'autoGas' ? autoGasOn() : SETTINGS[seg.dataset.opt]) === b.dataset.v)));
   for (const id of ['btn-sound', 'btn-menu-sound']) $(id).classList.toggle('mute', !SETTINGS.sound);
   $('tc-auto').classList.toggle('on', autoGasOn()); $('tc-auto').setAttribute('aria-pressed', autoGasOn());
+  syncPupils();
   const car = CAR_CLASSES[SETTINGS.carClass];
   $('car-info').innerHTML = `<p>${car.desc}</p><div class="car-stats">${statBars(car)}</div>`;
   const label = (key) => document.querySelector(`#setup-sheet .seg[data-opt="${key}"] .on`).textContent.toLowerCase();
@@ -576,7 +577,7 @@ function showMenu() {
   showTouchControls(false);
   clearRaceVisuals(); QUALI = GRID = null; lineUp();
   for (const r of allRacers) r.reset();
-  syncMenu(); if (careerTab()) renderCareer(); refreshPlayerCar();
+  saveMemo(); syncMenu(); if (careerTab()) renderCareer(); refreshPlayerCar();
 }
 
 // =====================================================================
@@ -606,7 +607,7 @@ function launchRace() {
     if (r.isPlayer) r.brain = null; else r.brain = isDoom() ? new HunterBrain(r, r.profile) : MODE === 'arena' ? new ArenaBrain(r, r.profile) : new BotBrain(r, r.profile);
     r.reset(); r.setLights(currentTod.night);
   }
-  startCountdown();
+  startCountdown(); announcePupils();
   if (isKnockout()) showToast(koIntro(), '', 3800);
   else if (isDoom()) showToast(doomIntro(), '', 3800);
   else if (RUN) showToast(isCup(RUN.e) ? `${RUN.e.name}, заїзд ${RUN.round + 1}` : `Третя зірка: ${goalText(RUN.e.goal)}`, '', 3400);
@@ -671,7 +672,7 @@ function endRace(reason, order, now) {
   $('finish-title').textContent = title; $('finish-reason').textContent = reason;
   $('res-col-time').textContent = MODE === 'arena' ? 'Протримався' : 'Час'; $('res-col-lap').hidden = MODE === 'arena';
   $('results-tbody').innerHTML = came.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td class="pilot">${faceHtml(r.isPlayer ? null : r.profile.id)}${esc(r.profile.name)}</td><td>${raceTime(r)}</td>${MODE === 'arena' ? '' : `<td>${fmtTime(r.bestLap)}</td>`}<td>${r.kos}</td><td class="tot">${r.totalPoints}</td></tr>`).join('');
-  $('finish-points').innerHTML = `<b>Ваші очки:</b> ${[['місце', player.ptsFinish], ['KO', player.ptsKO], ['фішки й тарани', player.ptsChips], ['дрифт', player.ptsDrift], ['виживання', player.ptsSurvival]].filter(p => p[1]).map(p => `${p[0]} ${p[1]}`).join(', ') || '0'}.${ko ? '' : ` <b>Перемога за очками:</b> ${sorted[0] === player ? 'ваша' : `${esc(sorted[0].profile.name)}, ви ${pts}-й`}.`}`;
+  $('finish-points').innerHTML = `<b>Ваші очки:</b> ${[['місце', player.ptsFinish], ['KO', player.ptsKO], ['фішки й тарани', player.ptsChips], ['дрифт', player.ptsDrift], ['виживання', player.ptsSurvival]].filter(p => p[1]).map(p => `${p[0]} ${p[1]}`).join(', ') || '0'}.${ko ? '' : ` <b>Перемога за очками:</b> ${sorted[0] === player ? 'ваша' : `${esc(sorted[0].profile.name)}, ви ${pts}-й`}.`}${pupilResult()}`; saveMemo();
   $('btn-rematch').textContent = 'Реванш'; $('btn-finish-menu').textContent = 'Меню'; $('btn-finish-menu').hidden = false; $('career-result').hidden = true;
   $('finish-modal').classList.toggle('career-m', !!RUN);
   finishArt(won ? 'win' : player.alive || player.dropped ? '' : 'wreck');
@@ -874,6 +875,7 @@ function simStep(dt) {
   if (racing && MODE === 'arena') updateArena(dt);
   const canDrive = racing || STATE.phase === 'finished';
   for (const r of allRacers) r.step(dt, canDrive);
+  if (racing) watchPlayer(dt);
   resolveCollisions();
   if (MODE === 'arena') updateCityProps();
   stepDebris(dt);
@@ -965,7 +967,7 @@ async function boot() {
 }
 
 // debug / test hooks
-window.__zr = { citySolid,
+window.__zr = { citySolid, Watcher, Pupil, likely, forgetMemo, get MEMO() { return MEMO; }, set MEMO(m) { MEMO = m; memoRev++; }, get bonuses() { return bonuses; }, get chips() { return chips; },
   STATE, SETTINGS, INPUT, get racers() { return allRacers; }, get player() { return player; }, startRace, launchRace, startQuali, openGrid, endRace, showMenu, pickMode, get GRID() { return GRID; }, get QUALI() { return QUALI; }, qualiRun,
   simulate(seconds) { const n = Math.round(seconds / FIXED_DT); for (let i = 0; i < n; i++) { if (STATE.phase === 'countdown') { updateCountdown(FIXED_DT); } simStep(FIXED_DT); updatePickups(FIXED_DT); } },
   get RL() { return RL; }, get TRACK() { return TRACK; }, get TRACK_LENGTH() { return TRACK_LENGTH; }, SURF, roadSurface, queryTrack, get ARENA() { return ARENA; }, ARENAS, setArena, onUpperFloor, groundAt, setMode, setTrack, get mode() { return MODE; },

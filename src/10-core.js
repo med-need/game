@@ -67,7 +67,7 @@ const DIFFICULTY = {
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
   carClass: 1, color: 0, track: 'thaw', arena: 'iron', arenaRule: 'battle', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
-  quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null
+  quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null, pupils: true
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // the world: 'race' | 'arena'. SETTINGS.mode adds the rules: 'knockout' is driven on the race tracks
 function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(HELD ? { ...SETTINGS, ...HELD } : SETTINGS)); } catch (e) {} }
