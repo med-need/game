@@ -25,11 +25,17 @@ function groundNormal(x, z, hint, h0, out, y) {
 }
 const _basis = new THREE.Matrix4(), _gn = new THREE.Vector3(), MUD_PAINT = new THREE.Color(0x5a3d22);
 function maxSteerLock(car) { const v = Math.max(0, car.forwardSpeed); const arcade = !car.isPlayer || SETTINGS.assist === 'arcade'; return 0.6 / (1 + v * (arcade ? 0.085 : 0.07)) * car.cls.steer; }
-// Drift: handbrake + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
-const DRIFT = { minSpeed: 9, keepSpeed: 6.5, angle: 0.62, coastAngle: 0.42, rearGrip: 0.5, holdDecel: 2.2, brakeDecel: 6.5 };
+// Drift: the brake button (INPUT.handbrake) + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
+const DRIFT = { minSpeed: 9, keepSpeed: 6.5, neutral: 0.12, angle: 0.62, coastAngle: 0.42, rearGrip: 0.5, holdDecel: 2.2, brakeDecel: 6.5 };
 // relax: metres a tyre rolls before the side force builds up; wheelMass: spinning mass of one wheel as a share of the car;
 // tcs: slip (1 = best grip) that traction control allows normally, in a drift and in "pro"
 const TYRE = { relax: 0.55, wheelMass: 0.03, tcs: 1.2, tcsDrift: 2.6, tcsPro: 5, brake: 17 };
+
+const REVERSE_AFTER = 0.4; // seconds the car stands with the brake held before it starts to back up
+// thrust: push of the nitro on top of the engine, m/s2; `cls.nitro` multiplies it (tuning, see tunedClass)
+// Clean drifts refill the tank (fill, % per drift point) and charge the supernitro (charge). A full charge makes the next
+// press of nitro a supernitro: it burns for superTime seconds and leaves the ordinary tank alone.
+const NITRO = { thrust: 8, superThrust: 15, superTime: 3, fill: 0.5, charge: 0.6 };
 
 // stiff, damp: the wall as a spring (rad/s) and damper (1 = no bounce at all); mu: how hard it rubs; maxDepth: it never gives more, m
 const WALL = { stiff: 30, damp: 0.8, mu: 0.16, logMu: 0.3, arenaMu: 0.2, maxDepth: 0.85 };
@@ -89,12 +95,12 @@ class Racer {
     for (const w of this.wheelState) { w.comp = SUSP_STATIC; w.prevComp = SUSP_STATIC; w.len = SUSP_REST - SUSP_STATIC; w.contact = true; w.spin = 0; w.steer = 0; w.lastMark = null; w.u = 0; w.vPrev = null; w.sy = 0; w.dirt = 0; w.surf = 0; }
     this.surface = SNOW; this.mu = SURF[SNOW].mu; this.driveSpeed = 0; this.mud = 0; this.paintMud = 0;
     this.drifting = false; this.driftDir = 0; this.driftK = 0; this.pathRate = 0; this.ptsDrift = 0; this.resetDriftScore();
-    this.steer = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.turboActive = false;
+    this.steer = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.turboActive = false; this.braking = false; this.mayReverse = false; this.standTime = 0; this.straightStop = false; this.neutralTime = 0;
     this.speed = 0; this.forwardSpeed = 0; this.lateralSpeed = 0; this.slipAudio = 0; this.gear = 'N';
     this.onGround = true; this.wheelsOnGround = 4; this.airTime = 0; this.upsideTimer = 0; this.stuckTimer = 0; this.wrongWayTimer = 0;
     this.wallFree = 1; this.wallHit = 0; this.onCut = false; this.cuts = 0;
     this.alive = true; this.finished = false; this.finishRank = 0; this.finishTime = 0;
-    this.hp = 100; this.turbo = 100; this.armorTimer = 0; this.ramTimer = 0;
+    this.hp = 100; this.turbo = 100; this.superCharge = 0; this.superLeft = 0; this.superActive = false; this.armorTimer = 0; this.ramTimer = 0;
     this.zones = { front: 100, rear: 100, left: 100, right: 100 };
     this.detached = {}; this.fireLightSlot = null; this.lastHitBy = null; this.lastHitTime = -99;
     this.tookFrom = {}; this.wreckedBy = null; this.stopTalking();
@@ -154,12 +160,26 @@ class Racer {
         const kb = (INPUT.left ? 1 : 0) - (INPUT.right ? 1 : 0);
         steerIn = Math.abs(INPUT.steerAxis) > 0.08 ? INPUT.steerAxis : (kb || INPUT.touchSteer);
         brake = Math.max(INPUT.down ? 1 : 0, INPUT.brakeAxis);
-        this.updateDrift(INPUT.handbrake, steerIn);
-        handbrake = INPUT.handbrake && !this.drifting; // in a slide the drift model replaces the locked rear axle
+        // One brake button: with steering it throws the car into a slide, without steering it stops the car in a straight line.
+        const pulled = INPUT.handbrake, vF = this.forwardSpeed;
+        // the same button is the reverse gear once the car stands: at once with a new press, after a short stop when it is still held
+        if (pulled && !this.braking) { this.mayReverse = this.canReverse(); this.standTime = 0; }
+        this.braking = pulled;
+        if (pulled && !this.mayReverse && Math.abs(vF) <= 0.8 && (this.standTime += dt) > REVERSE_AFTER) this.mayReverse = true;
+        this.neutralTime = Math.abs(steerIn) > 0.25 ? 0 : this.neutralTime + dt; // changing sides passes through the middle, that is not letting go
+        const slide = pulled && (this.neutralTime === 0 || this.drifting && this.neutralTime < DRIFT.neutral);
+        if (pulled && !slide) this.drifting = false; else this.updateDrift(slide, steerIn);
+        this.straightStop = pulled && !slide;
+        if (pulled && !this.drifting) {
+          if (slide && vF > 3) handbrake = true; // too slow for a drift: the locked rear axle still helps to turn
+          else if (vF > 0.8 || this.mayReverse) brake = 1;
+          else handbrake = true; // stopped: hold the car
+        }
         // the slide keeps some power on by itself, so one thumb can go from gas to handbrake
-        throttle = handbrake ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake && !document.hidden ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
-        if (INPUT.boost && (throttle === 0 || brake || this.turbo <= 3)) INPUT.boost = false;
-        wantTurbo = INPUT.turbo || INPUT.boost;
+        throttle = handbrake || pulled && !this.drifting ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake && !document.hidden ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
+        if (pulled || brake || this.turbo <= 3 && !this.superReady()) INPUT.nitro = false; // one press burns until the tank is empty or the brake is pressed
+        wantTurbo = INPUT.nitro;
+        if (wantTurbo && (this.turbo > 3 || this.superReady()) && !handbrake) throttle = 1; // nitro drives the car by itself, the thumb may leave the gas
       } else if (this.brain) {
         const c = this.brain.drive(dt);
         throttle = c.throttle; brake = c.brake; steerIn = c.steer; handbrake = c.handbrake; wantTurbo = c.turbo;
@@ -167,8 +187,8 @@ class Racer {
       }
     } else if (!this.alive) { brake = 1; handbrake = true; }
     else { handbrake = true; }
-    if (!canDrive || !this.alive || this.isPlayer && this.finished) this.drifting = false;
-    this.driftK = clamp(this.driftK + (this.drifting ? 7 : -3.5) * dt, 0, 1);
+    if (!canDrive || !this.alive || this.isPlayer && this.finished) this.drifting = this.straightStop = false;
+    this.driftK = clamp(this.driftK + (this.drifting ? 7 : this.straightStop ? -8 : -3.5) * dt, 0, 1);
     this.throttle = throttle; this.brake = brake; this.handbrake = handbrake;
     // steering: speed-sensitive lock + counter-steer assist
     const v = Math.max(0, this.forwardSpeed);
@@ -181,11 +201,23 @@ class Racer {
     const rate = (this.isPlayer && Math.abs(INPUT.steerAxis) < 0.08 ? 4.5 : 7) * dt;
     this.steer += clamp(target - this.steer, -rate, rate);
     // turbo
-    this.turboActive = wantTurbo && this.turbo > 3 && throttle > 0 && this.alive;
-    if (this.turboActive) this.turbo = Math.max(0, this.turbo - 30 * (this.cls.turboUse || 1) * dt); else this.turbo = Math.min(100, this.turbo + 6.5 * (this.cls.turboFill || 1) * dt);
+    const lit = this.turboActive;
+    this.turboActive = wantTurbo && (this.turbo > 3 || this.superReady()) && throttle > 0 && this.alive;
+    if (this.turboActive && this.superCharge >= 100) { this.superCharge = 0; this.superLeft = NITRO.superTime; if (this.isPlayer) showToast('Супернітро!', 'gold'); }
+    this.superActive = this.turboActive && this.superLeft > 0;
+    if (this.turboActive && !lit) this.igniteNitro();
+    if (this.superActive) this.superLeft -= dt;
+    else if (this.turboActive) this.turbo = Math.max(0, this.turbo - 30 * (this.cls.turboUse || 1) * dt); else this.turbo = Math.min(100, this.turbo + 6.5 * (this.cls.turboFill || 1) * dt);
     return steerIn;
   }
 
+  // the kick at the moment the nitro lights up
+  igniteNitro() {
+    if (this.isPlayer) STATE.shake = Math.max(STATE.shake, this.superActive ? 0.9 : 0.55);
+    if (this.isPlayer || this.superActive) spawnShockwave(this.pos.x - this._F.x * 2, this.pos.y - 0.2, this.pos.z - this._F.z * 2, this.superActive ? 0x8b5cf6 : 0xff8a3d, this.superActive ? 6 : 4);
+  }
+  superReady() { return this.superCharge >= 100 || this.superLeft > 0; }
+  canReverse() { return this.forwardSpeed < 1.5; }
   updateDrift(pulled, steerIn) {
     this.driftHeld = pulled;
     const v = this.forwardSpeed, side = Math.sign(steerIn);
@@ -210,10 +242,17 @@ class Racer {
       this.driftGrace -= dt;
       if (this.driftGrace <= 0) {
         const pts = Math.round(this.driftPts / 5) * 5;
-        if (pts >= 10) { this.ptsDrift += pts; if (this.isPlayer) { spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, `+${pts} дрифт`, '#ffffff'); audio.playChip(pts >= 60); } }
+        if (pts >= 10) { this.ptsDrift += pts; this.chargeNitro(pts); if (this.isPlayer) { spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, `+${pts} дрифт, нітро +${Math.round(pts * NITRO.fill)}%`, '#ffffff'); audio.playChip(pts >= 60); } }
         this.resetDriftScore();
       }
     } else this.driftTime = 0;
+  }
+  // the reward for a drift that ended clean
+  chargeNitro(pts) {
+    this.turbo = Math.min(100, this.turbo + pts * NITRO.fill);
+    if (!this.isPlayer && !this.human && !knowsSuper(this.profile)) return;
+    const was = this.superCharge; this.superCharge = Math.min(100, was + pts * NITRO.charge);
+    if (this.isPlayer && was < 100 && this.superCharge >= 100) showToast('Супернітро готове! Тисніть нітро', 'gold');
   }
   resetDriftScore() { this.driftPts = 0; this.driftTime = 0; this.driftMul = 1; this.driftGrace = 0; }
 
@@ -348,8 +387,11 @@ class Racer {
     this.onGround = contacts >= 2;
     this.slipAudio = this.onGround ? clamp(slipSum / 4 * (this.speed / 20), 0, 1.2) : 0;
 
+    // nitro pushes the body like a rocket, so it works even where the tyres slip
+    if (this.turboActive && this.onGround && !this.drifting) _force.addScaledVector(F, m * (this.superActive ? NITRO.superThrust : NITRO.thrust) * (cls.nitro || 1));
+
     // aero drag (top speed), downforce
-    const topV = cls.top * (this.turboActive ? 1.12 : 1);
+    const topV = cls.top * (this.superActive ? 1.32 : this.turboActive ? 1.18 : 1);
     const cdA = (Pm / topV - 0.3) / (topV * topV) * m;
     const vh = Math.hypot(this.vel.x, this.vel.z);
     _force.x -= this.vel.x * vh * cdA; _force.z -= this.vel.z * vh * cdA;
@@ -374,6 +416,8 @@ class Racer {
         // a held slide also pulls the path tighter than plain steering would
         if (this.drifting && vh > 4) { const pull = this.mu * 4.5 * m * this.driftK * this.driftDir * Math.min(1, Math.abs(slide) / 0.4); _force.x += this.vel.z / vh * pull; _force.z -= this.vel.x / vh * pull; }
       }
+      // braking without steering: the nose follows the direction of travel, so the car never swings round
+      if (this.straightStop && vh > 1.5 && vF > 0) _torque.addScaledVector(U, (clamp(this.pathRate + Math.atan2(this.vel.dot(S), Math.max(2, vF)) * 4.2, -2.8, 2.8) - yawRate) * this.Ilocal.y * 9 * (1 - this.driftK));
       // stability: if sliding badly sideways and not handbraking, damp yaw
       const beta = Math.atan2(this.vel.dot(S), Math.max(2, Math.abs(vF)));
       if (!this.handbrake && this.driftK < 0.1 && Math.abs(beta) > 0.45) _torque.addScaledVector(U, -yawRate * this.Ilocal.y * (arcade ? 2.2 : 0.8));
@@ -464,7 +508,7 @@ class Racer {
     if (hard && k > 0.5) emitSparks(this.pos.x, this.pos.y - COM_H + 0.1, this.pos.z, Math.round(k * 12), 9);
     if (this.isPlayer) {
       STATE.shake = Math.max(STATE.shake, 0.25 + k * 0.4); audio.playLand(k);
-      if (this.airTime > 0.6) { this.turbo = Math.min(100, this.turbo + 20); showToast('Стрибок! +20% турбо', 'gold'); }
+      if (this.airTime > 0.6) { this.turbo = Math.min(100, this.turbo + 20); showToast('Стрибок! +20% нітро', 'gold'); }
     }
   }
 
@@ -566,6 +610,7 @@ class Racer {
   }
   get edgeSurface() { return MODE === 'arena' && ARENA.city ? PAVING : MODE === 'arena' && ARENA.deck ? STEEL : MODE !== 'arena' && TRACK.season && TRACK.season(this.pos.x, this.pos.z) > 0.5 ? GRASS : SNOW; }
   wallImpact(c, v) {
+    this.resetDriftScore(); // a drift counts only when it ends clean
     const p = _wp.copy(c.p), k = Math.min(1, v / 24), hard = MODE === 'arena' ? ARENA.hard : 1;
     emitSparks(p.x, p.y + 0.2, p.z, Math.round((2 + v * 0.8) * (hard > 1 ? 1.8 : 1)), 8);
     for (let i = 0; i < 4 + v * 0.7; i++) emitSurfaceSpray(this.edgeSurface, p.x, p.y - 0.3, p.z, c.n.x * v * 0.7, c.n.z * v * 0.7, 0.8 + k * 0.9, 0.6);
@@ -704,7 +749,7 @@ class Racer {
     if (Math.abs(this.mud - this.paintMud) > 0.03) { this.paintMud = this.mud; this.model.paint.color.setHex(this.profile.primary).lerp(MUD_PAINT, this.mud * 0.72); }
     if (this.fxTimer > 0.03) {
       this.fxTimer = 0;
-      if (this.turboActive) { const p = this.localToWorld(-0.55 * this.cls.scale, 0.32 - COM_H, -2.4 * this.cls.scale, _p); emitTurboFlame(p.x, p.y, p.z, F.x, F.z); }
+      if (this.turboActive) for (const x of [-0.55, 0.55]) { const p = this.localToWorld(x * this.cls.scale, 0.32 - COM_H, -2.4 * this.cls.scale, _p); emitTurboFlame(p.x, p.y, p.z, F.x, F.z, this.superActive); }
       let missing = 0; for (const k in this.model.wheels) if (!this.model.wheels[k].attached) missing++;
       if (missing && this.speed > 6 && Math.random() < 0.5) emitSparks(this.pos.x, this.pos.y - 0.4, this.pos.z, 1, 5);
     }
@@ -763,6 +808,7 @@ class Racer {
     if (along < -4) this.wrongWayTimer += dt; else this.wrongWayTimer = Math.max(0, this.wrongWayTimer - dt * 2);
   }
   completeLap() {
+    if (this.watch) this.watch.lap(STATE.elapsed - this.lapStart);
     if (QUALI) return finishQuali();
     const lapTime = STATE.elapsed - this.lapStart; this.lapStart = STATE.elapsed;
     this.lastLap = lapTime; if (!this.bestLap || lapTime < this.bestLap) { this.bestLap = lapTime; if (this.isPlayer && this.lap >= 1) showToast(`Коло ${fmtTime(lapTime)}`, 'good'); }
@@ -813,7 +859,7 @@ class Racer {
       dmg *= 0.25;
       if (this.isPlayer && rawAmount > 4) { triggerHitFlash(true); spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, 'Броня', '#38bdf8'); }
     } else if (this.isPlayer && dmg > 4 && !silent) triggerHitFlash(false);
-    if (attacker && attacker !== this) { this.lastHitBy = attacker; this.lastHitTime = STATE.elapsed; if (this.brain) this.brain.onHit(attacker, dmg); this.tookFrom[attacker.id] = (this.tookFrom[attacker.id] || 0) + dmg; if (attacker.isPlayer && dmg > 7) rivalSays(this, 'hit'); }
+    if (attacker && attacker !== this) { this.lastHitBy = attacker; this.lastHitTime = STATE.elapsed; if (attacker.watch) attacker.watch.hit(this); if (attacker.brain && attacker.brain.pupil) attacker.brain.pupil.struck(this); if (this.brain) this.brain.onHit(attacker, dmg); this.tookFrom[attacker.id] = (this.tookFrom[attacker.id] || 0) + dmg; if (attacker.isPlayer && dmg > 7) rivalSays(this, 'hit'); }
     this.hp = Math.max(0, this.hp - dmg);
     const at = worldPoint && dmg > 2 ? this.worldToLocalPoint(worldPoint, new THREE.Vector3()) : null;
     if (NET.race) emit({ k: 'dmg', i: this.nid, z: zone, d: dmg, at: at && at.toArray(), by: attacker ? attacker.nid : -1 });
@@ -878,7 +924,7 @@ class Racer {
     } else addKillfeed(`${this.profile.name}: авто знищено`, '');
     if (QUALI) return failQuali();
     if (NET.race && !this.remote) emit({ k: 'out', i: this.nid, by: attacker ? attacker.nid : -1 });
-    if (this.isPlayer) this.spectate('Авто знищено');
+    if (this.isPlayer) this.spectate('Машину знищено', 'Ваша машина знищена', attacker && attacker !== this ? `Вас вибив суперник: ${attacker.profile.name}` : '', 7);
     if (NET.race) return netLastOne();
     const aliveList = allRacers.filter(r => r.alive);
     if ((MODE === 'arena' || isKnockout()) && STATE.phase === 'racing') this.placeOut(aliveList.length + 1);
@@ -891,7 +937,7 @@ class Racer {
     } else knockoutCheck();
   }
   placeOut(rank) { this.finishRank = rank; this.ptsFinish += finishPoints(rank); } // placement by order of elimination
-  spectate(why) { $('spectate-why').textContent = why; $('spectate-bar').style.display = 'flex'; showTouchControls(false); STATE.slowmo = 1.2; }
+  spectate(why, title, text, hold) { startCine(this, hold, title, text); $('spectate-why').textContent = why; $('spectate-bar').style.display = 'flex'; showTouchControls(false); STATE.slowmo = 2; }
   // out of the race and off the track in a cloud of snow
   vanish() {
     this.gone = true; this.vel.set(0, 0, 0); this.model.root.visible = this.model.shadowMesh.visible = this.model.scorchMesh.visible = false; if (this.tagEl) this.tagEl.style.display = 'none';
@@ -912,7 +958,7 @@ class Racer {
     m.root.position.lerpVectors(this.prevPos, this.pos, alpha);
     m.root.quaternion.slerpQuaternions(this.prevQuat, this.quat, alpha);
     m.exhaustFlame.visible = this.turboActive && this.alive;
-    if (m.exhaustFlame.visible) { const f = 0.8 + Math.random() * 0.5; m.exhaustFlame.scale.set(1, 1, f); m.flameMat.color.setHex(Math.random() < 0.5 ? 0x7fd8ff : 0xffb36b); }
+    if (m.exhaustFlame.visible) { const f = 0.8 + Math.random() * 0.5; m.exhaustFlame.scale.set(1.5, 1.5, f * (this.superActive ? 3.4 : 2.2)); m.flameMat.color.setHex(Math.random() < 0.5 ? 0x7fd8ff : 0xffb36b); }
     m.armorAura.visible = this.armorTimer > 0 && this.alive;
     m.ramGlow.visible = this.ramTimer > 0 && this.alive;
     if (m.armorAura.visible) { m.armorMat.uniforms.time.value = STATE.elapsed; m.armorMat.uniforms.power.value = this.armorTimer < 2 ? (Math.sin(STATE.elapsed * 20) > 0 ? 1 : 0.3) : 1; }

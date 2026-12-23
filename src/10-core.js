@@ -67,8 +67,10 @@ const DIFFICULTY = {
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
   carClass: 1, color: 0, track: 'thaw', arena: 'iron', arenaRule: 'battle', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
-  quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null
+  quality: 'auto', camera: 2, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null, pupils: true
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
+if (SETTINGS.steering === 'split') SETTINGS.steering = 'buttons'; // the two-hand layout of 3.7.1 is gone
+if (!SETTINGS.chaseCam) { SETTINGS.chaseCam = true; SETTINGS.camera = 2; } // once: everybody starts behind the car since 3.8.1, a later choice is kept
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // the world: 'race' | 'arena'. SETTINGS.mode adds the rules: 'knockout' is driven on the race tracks
 function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(HELD ? { ...SETTINGS, ...HELD } : SETTINGS)); } catch (e) {} }
 
@@ -87,7 +89,7 @@ const STATE = {
   leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0
 };
 
-const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, boost: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
+const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, nitro: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
 
 // -------------------- MATH UTILS --------------------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -109,7 +111,7 @@ function vnoise(x, y) {
   return lerp(lerp(h(0, 0), h(1, 0), u), lerp(h(0, 1), h(1, 1), u), v);
 }
 function fbm(x, y, oct) { let s = 0, a = 0.5, f = 1; for (let i = 0; i < (oct || 4); i++) { s += a * vnoise(x * f, y * f); f *= 2.03; a *= 0.5; } return s; }
-function fmtTime(t) { if (!isFinite(t) || t <= 0) return '—'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`; }
+function fmtTime(t) { if (!isFinite(t) || t <= 0) return '—'; t = Math.round(t * 10) / 10; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`; }
 
 // -------------------- PROCEDURAL WEB AUDIO --------------------
 class RallyAudio {
@@ -139,6 +141,8 @@ class RallyAudio {
       // turbo whistle
       this.turboOsc = ctx.createOscillator(); this.turboOsc.type = 'sine'; this.turboOsc.frequency.value = 1800;
       this.turboGain = ctx.createGain(); this.turboGain.gain.value = 0; this.turboOsc.connect(this.turboGain); this.turboGain.connect(this.master); this.turboOsc.start();
+      // nitro: a deep roar under the whistle
+      this.jet = this.loopNoise('lowpass', 420, 0.8);
       // tyre crunch on snow
       this.skid = this.loopNoise('bandpass', 1400, 0.9); this.skidGain = this.skid.g;
       // wind
@@ -160,7 +164,7 @@ class RallyAudio {
     if (!this.ready) return;
     const now = this.ctx.currentTime;
     if (!active || !SETTINGS.sound || !car) {
-      this.engBus.gain.setTargetAtTime(0, now, 0.1); this.turboGain.gain.setTargetAtTime(0, now, 0.1);
+      this.engBus.gain.setTargetAtTime(0, now, 0.1); this.turboGain.gain.setTargetAtTime(0, now, 0.1); this.jet.g.gain.setTargetAtTime(0, now, 0.1);
       this.skidGain.gain.setTargetAtTime(0, now, 0.1); this.windGain.gain.setTargetAtTime(0, now, 0.1); this.roll.g.gain.setTargetAtTime(0, now, 0.1); return;
     }
     // fake 5-speed gearbox
@@ -179,6 +183,9 @@ class RallyAudio {
     this.engBus.gain.setTargetAtTime(0.11 + car.throttle * 0.08 + this.rpm * 0.05, now, 0.05);
     this.turboOsc.frequency.setTargetAtTime(1500 + this.rpm * 1600, now, 0.05);
     this.turboGain.gain.setTargetAtTime(car.turboActive ? 0.035 : 0, now, 0.08);
+    this.jet.g.gain.setTargetAtTime(car.turboActive ? (car.superActive ? 0.6 : 0.4) : 0, now, 0.07);
+    this.jet.flt.frequency.setTargetAtTime(car.superActive ? 750 : 480, now, 0.1);
+    if (car.turboActive && !this.prevTurbo) this.noiseBurst(0.45, 'lowpass', 1500, 0.5);
     if (this.prevTurbo && !car.turboActive) this.noiseBurst(0.18, 'highpass', 2500, 0.12);
     this.prevTurbo = car.turboActive;
     const sf = SURF[car.surface], loose = Math.min(1, sf.bump * 14 + sf.plough * 5);

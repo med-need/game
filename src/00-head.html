@@ -32,7 +32,7 @@
 /* One condensed face, flat ink plates, white = selected, orange = go / turbo */
 :root{
   --ink:#0e1a2b;--plate:rgba(14,26,43,.78);--raise:rgba(255,255,255,.09);--line:rgba(255,255,255,.14);
-  --txt:#fff;--mut:#a9b9cd;--hot:#ff5c1f;--ice:#cfe3f5;--gold:#ffc83d;--good:#22c55e;--bad:#ef4444;
+  --txt:#fff;--mut:#a9b9cd;--super-c:#8b5cf6;--hot:#ff5c1f;--ice:#cfe3f5;--gold:#ffc83d;--good:#22c55e;--bad:#ef4444;
   --f:'Roboto Condensed','Arial Narrow',system-ui,sans-serif;
   --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);
 }
@@ -60,12 +60,22 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 /* ---------- world-space layers ---------- */
 #rival-tags-layer,#popups-layer{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 #rival-tags-layer{z-index:6}#popups-layer{z-index:8}
-.rival-tag{position:absolute;top:0;left:0;width:80px;will-change:transform;display:none;justify-content:center;font-size:9px;font-weight:700;line-height:1;white-space:nowrap;color:#fff;text-shadow:0 0 2px var(--ink),0 0 2px var(--ink),0 0 3px var(--ink)}
+.rival-tag{position:absolute;top:0;left:0;width:80px;will-change:transform;display:none;flex-direction:column;align-items:center;gap:3px;font-size:9px;font-weight:700;line-height:1;white-space:nowrap;color:#fff;text-shadow:0 0 2px var(--ink),0 0 2px var(--ink),0 0 3px var(--ink)}
 .compact .rival-tag{font-size:7px}
+/* the condition of the car */
+.rival-tag::after{content:'';width:38px;height:4px;border-radius:2px;box-shadow:0 0 0 1px var(--ink);background:linear-gradient(90deg,var(--hpc,var(--good)) var(--hp,100%),rgba(14,26,43,.75) 0)}
+.compact .rival-tag::after{width:30px;height:3px}
 .rival-tag.talk{z-index:1;font-size:12px}
 .rival-tag.talk span{display:flex;align-items:center;gap:6px;padding:3px 7px 3px 3px;border-radius:5px;background:var(--plate);text-shadow:none}
 .compact .rival-tag.talk{font-size:11px}
 .dmg-popup{position:absolute;top:0;left:0;will-change:transform,opacity;font-weight:800;font-size:15px;white-space:nowrap;text-shadow:0 1px 2px rgba(14,26,43,.9),0 0 6px rgba(14,26,43,.55)}
+/* nitro: rays rush in from the edges, the middle stays clear */
+#nitro-fx{position:fixed;inset:0;z-index:5;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .35s;box-shadow:inset 0 0 80px 10px rgba(255,107,26,.5)}
+#nitro-fx.on{opacity:.75;transition-duration:.08s}#nitro-fx.super{opacity:1;box-shadow:inset 0 0 110px 24px rgba(139,92,246,.7)}
+#nitro-fx::before{content:'';position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax;background:repeating-conic-gradient(rgba(255,255,255,0) 0 3deg,rgba(255,255,255,.5) 3.4deg 3.8deg,rgba(255,255,255,0) 4.4deg 9deg,rgba(255,214,170,.45) 9.3deg 9.6deg,rgba(255,255,255,0) 10deg 13deg);-webkit-mask:radial-gradient(closest-side,transparent 38%,#000 72%);mask:radial-gradient(closest-side,transparent 38%,#000 72%)}
+#nitro-fx.on::before{animation:rays .28s steps(4) infinite}
+@keyframes rays{to{transform:rotate(47deg) scale(1.12)}}
+@media (prefers-reduced-motion:reduce){#nitro-fx.on::before{animation:none}}
 #hit-flash{position:fixed;inset:0;z-index:7;pointer-events:none;opacity:0;transition:opacity .16s;box-shadow:inset 0 0 90px 20px rgba(239,68,68,.55)}
 #hit-flash.shield{box-shadow:inset 0 0 90px 20px rgba(56,189,248,.5)}
 
@@ -84,7 +94,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .bars b{font-weight:800;color:var(--txt)}
 .bar-t{height:5px;background:rgba(255,255,255,.18);overflow:hidden}
 .bar-t i{display:block;height:100%;width:100%}
-#hp-bar-fill{background:var(--good)}#turbo-bar-fill{background:var(--hot)}
+#hp-bar-fill{background:var(--good)}#turbo-bar-fill{background:var(--hot)}#super-bar-fill{background:var(--super-c);width:0}
 .times{display:flex;gap:12px;padding:0 9px;height:22px;align-items:center;font-size:12px;color:var(--mut)}
 .times b{color:var(--txt);font-weight:700}
 .tr{position:absolute;top:calc(10px + var(--sat));right:calc(10px + var(--sar));display:flex;flex-direction:column;align-items:flex-end;gap:4px}
@@ -127,31 +137,34 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #gear{font-size:15px;font-weight:800;color:var(--txt);min-width:.8em;text-align:center}
 
 /* ---------- touch ---------- */
-#touch-controls{position:fixed;inset:0;z-index:12;pointer-events:none;display:none;--b:clamp(54px,15.5vmin,68px);--d:clamp(44px,13vmin,56px);--edge:12px}
+#touch-controls{position:fixed;inset:0;z-index:12;pointer-events:none;display:none;--b:clamp(54px,15.5vmin,68px);--gas:calc(var(--b)*1.8);--edge:12px}
 #touch-controls>*{pointer-events:auto;touch-action:none}
 .pad{position:relative;display:flex;align-items:center;justify-content:center;border-radius:8px;background:rgba(14,26,43,.5);overflow:hidden;font-size:13px;font-weight:700}
 .pad svg{width:24px;height:24px;fill:currentColor}
 .pad *{pointer-events:none}
 /* hit areas run to the screen corners and the thumb may slide from one pad to the next */
-#tc-dpad,#tc-pedals{position:absolute;bottom:0;display:flex;align-items:flex-end;gap:5px;padding:16px 16px calc(12px + var(--sab))}
-#tc-dpad{left:0;padding-left:calc(var(--edge) + var(--sal))}#tc-pedals{right:0;padding-right:calc(var(--edge) + var(--sar))}
-#dpad-face{display:grid;grid-template:repeat(3,var(--d))/repeat(3,var(--d));gap:3px;pointer-events:none}
-#tc-up{grid-area:1/2}#tc-left{grid-area:2/1}#tc-right{grid-area:2/3}#tc-down{grid-area:3/2}
-#tc-left svg{transform:rotate(-90deg)}#tc-right svg{transform:rotate(90deg)}#tc-down svg{transform:rotate(180deg)}
-#tc-hand{width:var(--b);height:var(--b)}#tc-gas{width:var(--b);height:calc(var(--b)*1.45)}
+#tc-steer,#tc-pedals{position:absolute;bottom:0;display:flex;align-items:flex-end;gap:5px;padding:16px 16px calc(12px + var(--sab))}
+#tc-steer{left:0;padding-left:calc(var(--edge) + var(--sal))}#tc-pedals{right:0;padding-right:calc(var(--edge) + var(--sar))}
+#steer-face{display:flex;gap:4px;pointer-events:none}
+#tc-left,#tc-right{width:calc(var(--b)*1.18);height:calc(var(--b)*1.3)}
+#tc-left svg{transform:rotate(-90deg)}#tc-right svg{transform:rotate(90deg)}
+#tc-pedals{gap:8px}#tc-brake{width:calc(var(--b)*1.15);height:calc(var(--b)*1.3)}#tc-gas{width:calc(var(--b)*1.4);height:var(--gas);font-size:16px}#tc-go{display:flex;flex-direction:column;gap:6px;pointer-events:none}#tc-nitro{height:calc(var(--b)*.95);font-size:14px}
 .pad.pressed{background:#fff;color:var(--ink)}
-#tc-gas{--charge:100%}
-#tc-gas::before{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--charge);background:var(--hot);opacity:.6}
-#tc-gas span{position:relative}
-#tc-gas.pressed{color:#fff;background:rgba(14,26,43,.5);box-shadow:inset 0 0 0 2px #fff}
-#tc-gas.boost::before{opacity:1}
-#stick{display:none;grid-area:1/1/4/4;border-radius:50%}
-#stick-knob{width:calc(var(--d)*1.1);height:calc(var(--d)*1.1);border-radius:50%;background:#fff}
-.stick-mode #stick{display:flex}.stick-mode #dpad-face>.pad:not(#stick){display:none}
-#tc-auto{position:absolute;z-index:1;right:calc(var(--edge) + var(--sar));bottom:calc(14px + var(--sab) + var(--b)*1.45 + 10px);height:26px;padding:0 8px;border-radius:5px;font-size:12px;font-weight:700;background:rgba(14,26,43,.5);color:var(--mut)}
+#tc-nitro{--charge:100%;--super:0%}
+/* the strip on top is the supernitro charge from clean drifts */
+#tc-nitro::after{content:'';position:absolute;left:0;top:0;height:6px;width:var(--super);background:var(--super-c)}
+#tc-nitro.super{background:var(--super-c)}#tc-nitro.super::before{display:none}
+#tc-nitro::before{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--charge);background:var(--hot);opacity:.6}
+#tc-nitro span{position:relative}
+#tc-nitro.pressed{color:#fff;background:rgba(14,26,43,.5);box-shadow:inset 0 0 0 2px #fff}
+#tc-nitro.boost::before{opacity:1}
+#stick{display:none;width:calc(var(--b)*2.36 + 4px);height:calc(var(--b)*1.3);border-radius:99px}
+#stick-knob{width:var(--b);height:var(--b);border-radius:50%;background:#fff}
+.stick-mode #stick{display:flex}.stick-mode #steer-face>.pad:not(#stick){display:none}
+#tc-auto{position:absolute;z-index:1;right:calc(var(--edge) + var(--sar) + var(--b)*1.4 + 8px);bottom:calc(12px + var(--sab) + var(--b)*1.3 + 14px);height:26px;padding:0 8px;border-radius:5px;font-size:12px;font-weight:700;background:rgba(14,26,43,.5);color:var(--mut)}
 #tc-auto::before{content:'';position:absolute;inset:-12px -12px -4px -16px}
 #tc-auto.on{background:#fff;color:var(--ink)}
-#tc-recover{position:absolute;left:50%;bottom:calc(var(--b)*1.45 + 40px + var(--sab));transform:translateX(-50%);display:none;height:40px;padding:0 16px;border-radius:6px;font-weight:700;color:var(--ink);background:#fff}
+#tc-recover{position:absolute;left:50%;bottom:calc(var(--gas) + 40px + var(--sab));transform:translateX(-50%);display:none;height:40px;padding:0 16px;border-radius:6px;font-weight:700;color:var(--ink);background:#fff}
 #tc-recover.show{display:block}
 
 /* ---------- menu ---------- */
@@ -185,6 +198,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .hint b{color:var(--txt);font-weight:700}
 .rules{font-size:13px;color:var(--mut);line-height:1.4;display:grid;gap:5px;padding-top:6px}
 .rules b{color:var(--txt)}
+#pupil-note{font-size:13px;color:var(--mut);line-height:1.4;display:grid;gap:8px;justify-items:start}#pupil-note b{color:var(--txt)}#pupil-note p{margin:0}#pupil-note .ghost{min-height:36px}
 details summary{cursor:pointer;color:var(--mut)}
 
 /* ---------- room for friends ---------- */
@@ -353,6 +367,13 @@ html:not(.compact) .tab-career .sheet-head{display:flex;align-items:center;justi
 .results .pilot{white-space:nowrap;font-weight:600}
 .results tr.me td{background:var(--raise);font-weight:800}
 .results td.tot{font-weight:800}
+.results #finish-points{text-align:left;font-size:13px;line-height:1.4;color:var(--mut);padding-top:8px}#finish-points b{color:var(--txt)}
+#finale{position:absolute;left:0;right:0;top:30%;display:none;flex-direction:column;align-items:center;gap:4px;padding:0 16px;text-align:center;text-shadow:0 2px 10px rgba(14,26,43,.85),0 0 3px var(--ink)}
+#finale.show{display:flex;animation:finale 1.1s ease-out both}
+#finale b{font-size:clamp(30px,8vmin,58px);font-weight:900;line-height:1}#finale span{font-size:clamp(15px,3.6vmin,22px);font-weight:600}
+@keyframes finale{from{opacity:0;transform:scale(1.12)}}
+#finish-modal{animation:fade-in .5s ease-out}
+@keyframes fade-in{from{opacity:0}}
 .btns{display:flex;gap:6px}
 html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 .grid-l{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:3px 6px;flex:0 1 auto;min-height:90px;overflow:auto}
@@ -375,8 +396,9 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 .compact .st-alive,.compact .times,.compact .car-sch,.compact #hud-lb,.compact #btn-camera,.compact #btn-sound,.compact #gear{display:none}
 .compact .cond{padding:4px 8px}
 .compact .bars{grid-template-columns:auto 74px}
-@media (pointer:coarse){.bars .tb{display:none}} /* on touch screens the gas pedal shows the turbo charge */
+@media (pointer:coarse){.bars .tb{display:none}} /* on touch screens the nitro button shows its charge */
 .compact .bl{top:calc(64px + var(--sat));bottom:auto;left:calc(8px + var(--sal));width:68px;height:68px}
+@media not all and (pointer:coarse){.compact .bl{top:calc(104px + var(--sat))}} /* there the bars also show the nitro */
 .compact #btn-pause{width:32px;height:32px;padding:0}
 .compact #btn-pause::before{content:'';position:absolute;inset:-8px}
 .compact .speed{right:auto;left:50%;transform:translateX(-50%);padding:2px 8px;bottom:calc(14px + var(--sab));gap:3px;font-size:11px}
@@ -391,7 +413,8 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 .compact #spectate-bar .hbtn{height:40px}
 .pt #spectate-bar[style*=flex]~.speed{bottom:calc(100px + var(--sab))}.ls #spectate-bar[style*=flex]~.speed{bottom:calc(76px + var(--sab))}
 
-.pt .speed{left:calc(12px + var(--sal));transform:none;bottom:calc(24px + var(--sab) + clamp(44px,13vmin,56px)*3 + 6px)}
+.pt .speed{left:calc(12px + var(--sal));transform:none;bottom:calc(24px + var(--sab) + clamp(54px,15.5vmin,68px)*1.3 + 6px)}
+
 
 /* menu: the car in the middle, choices under the thumbs */
 .compact #menu{overflow:hidden;touch-action:none}
@@ -439,7 +462,6 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 .compact .btns .primary{flex:1 0 100%}
 .compact .btns .ghost{flex:1}
 .compact .btns .btn-fullscreen{display:block}
-.pt .col-lap{display:none}
 .ls .modal-card,.ls #finish-modal .modal-card{width:min(700px,100%);display:grid;grid-template-columns:minmax(170px,.55fr) 1fr;grid-template-rows:1fr auto;gap:10px 16px}
 .ls .m-head{grid-area:1/1}.ls .modal-card .btns{grid-area:2/1}
 .ls #finish-modal .modal-card{grid-template-rows:auto auto auto}
@@ -449,7 +471,6 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 .ls .r-say .face{width:32px;height:32px}
 .ls .modal-card>.opts,.ls .modal-card>.results,.ls .modal-card>.net-side{grid-area:1/2/3/3;align-self:center}
 @media (max-width:349px){.results{font-size:13px}.results th{font-size:11px}.results th,.results td{padding-left:2px;padding-right:2px}}
-@media (max-width:600px){.ls .col-lap{display:none}}
 @media (prefers-reduced-motion:reduce){.sheet-card,.r-stars .star,#storm-warn,#wrong-way{animation:none!important}}
 </style>
 </head>
@@ -468,6 +489,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 
 <div id="rival-tags-layer"></div>
 <div id="popups-layer"></div>
+<div id="nitro-fx"></div>
 <div id="hit-flash"></div>
 
 <!-- ================= HUD ================= -->
@@ -493,7 +515,8 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
       </svg>
       <div class="bars">
         <span>Стан <b id="hud-hp">100</b></span><div class="bar-t"><i id="hp-bar-fill"></i></div>
-        <span class="tb">Турбо</span><div class="bar-t tb"><i id="turbo-bar-fill"></i></div>
+        <span class="tb">Нітро</span><div class="bar-t tb"><i id="turbo-bar-fill"></i></div>
+        <span class="tb">Супер</span><div class="bar-t tb"><i id="super-bar-fill"></i></div>
       </div>
     </div>
     <div class="plate times"><span>Час <b id="hud-time">0:00.0</b></span><span class="t-zone">Коло <b id="hud-laptime">0:00.0</b></span><span>Краще <b id="hud-best">—</b></span></div>
@@ -514,6 +537,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
   <div id="ko-warn" hidden></div>
   <div id="delta" hidden></div>
   <div id="storm-warn">Хуртовина! Назад до центру</div>
+  <div id="finale"><b id="finale-title"></b><span id="finale-text"></span></div>
   <div id="countdown"><div class="plate lights" id="cd-lights"><i></i><i></i><i></i></div><div id="cd-num">3</div></div>
   <div class="plate" id="spectate-bar">
     <span id="spectate-why">Авто знищено</span>
@@ -525,17 +549,15 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
 </div>
 
 <div id="touch-controls">
-  <div id="tc-dpad"><div id="dpad-face">
-    <div class="pad" id="tc-up"><svg viewBox="0 0 24 24"><path d="M12 6 4 17h16z"/></svg></div>
+  <div id="tc-steer"><div id="steer-face">
     <div class="pad" id="tc-left"><svg viewBox="0 0 24 24"><path d="M12 6 4 17h16z"/></svg></div>
     <div class="pad" id="tc-right"><svg viewBox="0 0 24 24"><path d="M12 6 4 17h16z"/></svg></div>
-    <div class="pad" id="tc-down"><svg viewBox="0 0 24 24"><path d="M12 6 4 17h16z"/></svg></div>
     <div class="pad" id="stick"><i id="stick-knob"></i></div>
   </div></div>
   <button id="tc-auto" aria-label="Автогаз">Автогаз</button>
   <div id="tc-pedals">
-    <div class="pad" id="tc-hand"><span>Ручник</span></div>
-    <div class="pad" id="tc-gas"><span>Газ</span></div>
+    <div class="pad" id="tc-brake"><span id="tc-brake-label">Гальмо</span></div>
+    <div id="tc-go"><div class="pad" id="tc-nitro"><span id="tc-nitro-label">Нітро</span></div><div class="pad" id="tc-gas"><span>Газ</span></div></div>
   </div>
   <button id="tc-recover">На трасу</button>
 </div>
@@ -581,10 +603,12 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
         <label id="laps-label" class="quick-only laps-opt">Кола</label><div class="seg quick-only laps-opt" data-opt="laps"><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div>
         <label class="quick-only">Час доби</label><div class="seg quick-only" data-opt="tod"><button data-v="day">День</button><button data-v="sunset">Захід</button><button data-v="night">Ніч</button></div>
         <label>Газ</label><div class="seg" data-opt="autoGas"><button data-v="true">Автогаз</button><button data-v="false">Педаль</button></div>
-        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Хрестовина</button><button data-v="stick">Джойстик</button></div>
+        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button></div>
         <label>Стабілізація</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
         <label>Графіка</label><div class="seg" data-opt="quality"><button data-v="auto">Авто</button><button data-v="high">Висока</button><button data-v="medium">Середня</button><button data-v="low">Швидка</button></div>
+        <label>Учні</label><div class="seg" data-opt="pupils"><button data-v="true">Вчаться у вас</button><button data-v="false">Вимкнено</button></div>
     </div>
+    <div id="pupil-note"></div>
     <details>
       <summary>Правила та очки</summary>
       <div class="rules">
@@ -592,15 +616,16 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
         <div><b>Кваліфікація:</b> швидке коло наодинці перед перегонами. Час визначає місце на старті, є дві спроби. Без неї стартуєте з середини.</div>
         <div><b>Вибування:</b> перше коло вільне. Далі щокола вилітають двоє останніх, а коли лишається четверо, то один. Перемагає останній на трасі.</div>
         <div><b>З друзями онлайн:</b> 2–4 гравці за посиланням і до 4 ботів. Після першого фінішу решта має 30 секунд. Якщо господар закриє гру, кімната зникне.</div>
-        <div><b>Знищення суперника:</b> +250, ще +20 до стану та +50% турбо.</div>
-        <div><b>Дрифт:</b> до +150 за занос. Що довше й крутіше, то більше. Удар спалює незараховане.</div>
+        <div><b>Знищення суперника:</b> +250, ще +20 до стану та +50% нітро.</div>
+        <div><b>Дрифт:</b> до +150 за занос. Що довше й крутіше, то більше. Чистий занос без ударів ще й заряджає нітро, удар спалює незараховане.</div>
+        <div><b>Супернітро:</b> чисті заноси наповнюють фіолетову смужку. Коли вона повна, наступне нітро буде вдвічі потужнішим.</div>
         <div><b>Фішки:</b> +35 на трасі, +80 у повітрі. Таран у бік або ззаду: від +25 до +60.</div>
         <div><b>Виживання:</b> +150 за фініш живим, останній живий +400.</div>
         <div><b>Судний день:</b> усі на арені полюють тільки на вас. Один пре напролом, другий вишукує, третій вичікує вашої помилки, четвертий спершу збирає бонуси, п'ятий сидить у засідці. Протримайтеся до кінця часу або знищте всіх. Зона не звужується.</div>
         <div><b>Центр Нововолинська:</b> місто влітку, 240 на 240 метрів. Будинки ховають вас від суперників, лавки й парасольки розлітаються, дерева й ліхтарі ні. Гроза поступово стискає місто до площі.</div>
         <div><b>Залізна арена:</b> помаранчеві заїзди ведуть на другий поверх. Жовті катапульти закидають туди з розгону від 60 км/год. Униз можна через люк посередині.</div>
         <div><b>Асфальт:</b> найкраще тримає і гальмує, але зрив різкий.</div>
-        <div><b>Болото:</b> в'язне й гальмує, а брудні шини ще трохи ковзають на твердому. Рятує турбо або смуга гравію збоку.</div>
+        <div><b>Болото:</b> в'язне й гальмує, а брудні шини ще трохи ковзають на твердому. Рятує нітро або смуга гравію збоку.</div>
         <div><b>Гравій:</b> м'який занос, довше гальмування.</div>
         <div><b>Лід:</b> зчеплення менше вдвічі. Гальмуйте раніше.</div>
         <div><b>Калюжі:</b> що швидше в'їдеш, то більше авто пливе.</div>
@@ -612,7 +637,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
       <button class="primary" id="btn-start-game">Старт</button>
     </div>
     <div class="hint">
-      <b>W</b> газ, двічі поспіль турбо. <b>S</b> гальмо, <b>пробіл</b> ручник: у повороті пускає в занос. <b>A D</b> кермо. <b>G</b> автогаз, <b>C</b> камера, <b>R</b> на трасу, <b>M</b> звук, <b>Esc</b> пауза. Геймпад теж працює.
+      <b>W</b> газ, <b>Shift</b> (або двічі газ) нітро до кінця запасу або до гальма. <b>S</b> гальмо й задній хід. <b>Пробіл</b> теж гальмо, а з поворотом пускає в занос. <b>A D</b> кермо. <b>G</b> автогаз, <b>C</b> камера, <b>R</b> на трасу, <b>M</b> звук, <b>Esc</b> пауза. Геймпад теж працює.
     </div>
    </div>
   </div>
@@ -624,7 +649,7 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
     <div class="m-head"><h2>Пауза</h2></div>
     <div class="opts">
       <label>Газ</label><div class="seg" data-opt="autoGas"><button data-v="true">Автогаз</button><button data-v="false">Педаль</button></div>
-        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Хрестовина</button><button data-v="stick">Джойстик</button></div>
+        <label class="touch-only">Кермо</label><div class="seg touch-only" data-opt="steering"><button data-v="buttons">Стрілки</button><button data-v="stick">Джойстик</button></div>
         <label>Стабілізація</label><div class="seg" data-opt="assist"><button data-v="arcade">Аркада</button><button data-v="pro">Ралі-про</button></div>
       <label>Камера</label><div class="seg" data-opt="camera"><button data-v="0">Ізометрія</button><button data-v="1">Панорама</button><button data-v="2">За авто</button></div>
       <label>Звук</label><div class="seg" data-opt="sound"><button data-v="true">Увімкнено</button><button data-v="false">Вимкнено</button></div>
@@ -664,8 +689,9 @@ html:not(.ls) #grid-modal .modal-card{width:min(500px,100%)}
     <div class="m-head"><h2 id="finish-title">Підсумки</h2>
     <p class="sub" id="finish-reason"></p><div id="career-result" hidden></div></div>
     <table class="results">
-      <thead><tr><th>#</th><th>Пілот</th><th id="res-col-finish">Фініш</th><th>KO</th><th>Фішки</th><th>Дрифт</th><th>Вижив</th><th id="res-col-lap" class="col-lap">Коло</th><th>Разом</th></tr></thead>
+      <thead><tr><th>#</th><th>Пілот</th><th id="res-col-time">Час</th><th id="res-col-lap">Краще коло</th><th>KO</th><th>Очки</th></tr></thead>
       <tbody id="results-tbody"></tbody>
+      <tfoot><tr><td colspan="6" id="finish-points"></td></tr></tfoot>
     </table>
     <div class="btns">
       <button class="primary" id="btn-rematch">Реванш</button>

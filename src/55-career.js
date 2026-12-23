@@ -10,7 +10,7 @@ const UPGRADES = [
   { k: 't', name: 'Шини', gain: 'зчеплення на будь-якому покритті' },
   { k: 'b', name: 'Гальма', gain: 'коротший гальмівний шлях' },
   { k: 'a', name: 'Броня', gain: 'менше шкоди від ударів' },
-  { k: 'n', name: 'Турбо', gain: 'запас витрачається повільніше, набирається швидше' }
+  { k: 'n', name: 'Нітро', gain: 'сильніший поштовх, більший запас, швидше набирається' }
 ];
 const noUpgrades = () => ({ e: 0, t: 0, b: 0, a: 0, n: 0 });
 const upSum = (up) => UPGRADES.reduce((s, u) => s + (up[u.k] || 0), 0);
@@ -19,7 +19,7 @@ function tunedClass(base, up) {
   if (!up || !upSum(up)) return base;
   const grip = 1 + 0.022 * up.t;
   return { ...base, power: base.power * (1 + 0.045 * up.e), accel: base.accel * (1 + 0.04 * up.e), top: base.top * (1 + 0.014 * up.e),
-    grip: base.grip * grip, brake: 1 + 0.07 * up.b, armor: base.armor * (1 + 0.09 * up.a), turboUse: 1 - 0.07 * up.n, turboFill: 1 + 0.14 * up.n, pace: Math.sqrt(grip) };
+    grip: base.grip * grip, brake: 1 + 0.07 * up.b, armor: base.armor * (1 + 0.09 * up.a), turboUse: 1 - 0.07 * up.n, turboFill: 1 + 0.14 * up.n, nitro: 1 + 0.1 * up.n, pace: Math.sqrt(grip) };
 }
 
 // ---------- paint ----------
@@ -33,7 +33,7 @@ const LIVERIES = [
 // cut: knows the bog road of «Веснянка»
 // love: upgrades this driver buys first. f: feminine verb forms. say: hit (you hit them), ko (they wreck you), out (you wreck them), win
 const ROSTER = [
-  { id: 'ponchyk', name: 'Пончик', full: 'Тарас Гнатюк', team: 'Гаражні', cls: 1, primary: 0xf59e0b, accent: 0x7c2d12, hex: '#f59e0b', livery: 'stripe', num: 88, rating: 900, up: 0, love: 'nte',
+  { id: 'ponchyk', pupil: true, name: 'Пончик', full: 'Тарас Гнатюк', team: 'Гаражні', cls: 1, primary: 0xf59e0b, accent: 0x7c2d12, hex: '#f59e0b', livery: 'stripe', num: 88, rating: 900, up: 0, love: 'nte',
     agg: 0.3, skill: 0.905, rampBias: 0.4, chipBias: 0.9, grudge: 0.2, style: 'збирач', bio: 'Збирає фішки й радіє кожному фінішу.',
     say: { hit: 'Ой! Я ж нічого не зробив', ko: 'Вибач, гальма слабкі', out: 'Ну от, знову пішки', win: 'Мамо, я перший!' } },
   { id: 'snizhynka', f: true, name: 'Сніжинка', full: 'Оля Мороз', team: 'Білий слід', cls: 0, primary: 0xe0f2fe, accent: 0x0284c7, hex: '#7dd3fc', livery: 'check', num: 12, rating: 930, up: 1, love: 'tbe',
@@ -42,8 +42,8 @@ const ROSTER = [
   { id: 'tsap', name: 'Цап', full: 'Юрко Бойко', team: 'Роги й копита', cls: 2, primary: 0x57534e, accent: 0xfbbf24, hex: '#d6a45c', livery: 'bolt', num: 13, rating: 955, up: 1, love: 'aen',
     cut: true, agg: 0.95, skill: 0.90, rampBias: 0.3, chipBias: 0.2, grudge: 1.0, style: 'берсерк', bio: 'Спочатку б\'є, потім дивиться на трасу.',
     say: { hit: 'О, нарешті розмова!', ko: 'Бе-е-е! Наступний', out: 'Я тебе знайду', win: 'Впертість перемагає' } },
-  { id: 'forsazh', name: 'Форсаж', full: 'Діма Лис', team: 'Повний бак', cls: 0, primary: 0xec4899, accent: 0x111827, hex: '#f472b6', livery: 'bolt', num: 99, rating: 985, up: 2, love: 'ene',
-    agg: 0.35, skill: 0.915, wild: 1, rampBias: 0.8, chipBias: 0.4, grudge: 0.3, style: 'лихач', bio: 'Турбо тисне завжди, навіть у повороті.',
+  { id: 'forsazh', pupil: true, name: 'Форсаж', full: 'Діма Лис', team: 'Повний бак', cls: 0, primary: 0xec4899, accent: 0x111827, hex: '#f472b6', livery: 'bolt', num: 99, rating: 985, up: 2, love: 'ene',
+    agg: 0.35, skill: 0.915, wild: 1, rampBias: 0.8, chipBias: 0.4, grudge: 0.3, style: 'лихач', bio: 'Нітро тисне завжди, навіть у повороті.',
     say: { hit: 'Не чіпай, я розганяюсь!', ko: 'Не встиг загальмувати', out: 'Я майже злетів', win: 'Гальма для слабаків!' } },
   { id: 'halya', f: true, name: 'Баба Галя', full: 'Галина Коваль', team: 'Варення Рейсинг', cls: 2, primary: 0xbe123c, accent: 0xfef3c7, hex: '#fb7185', livery: 'check', num: 70, rating: 1020, up: 2, love: 'aab',
     cut: true, agg: 0.45, skill: 0.92, rampBias: 0.1, chipBias: 0.6, grudge: 0.8, style: 'блокувальник', bio: 'Дорогою не поступається нікому. На болоті збирає журавлину.',
@@ -51,7 +51,7 @@ const ROSTER = [
   { id: 'gudzyk', name: 'Ґудзик', full: 'Назар Петрик', team: 'Копійка до копійки', cls: 1, primary: 0x14b8a6, accent: 0xfacc15, hex: '#2dd4bf', livery: 'twin', num: 5, rating: 1060, up: 3, love: 'ntb',
     agg: 0.25, skill: 0.935, rampBias: 0.7, chipBias: 1.1, grudge: 0.3, style: 'збирач', bio: 'Жодна фішка не лишиться на снігу.',
     say: { hit: 'Віддай, це мої фішки!', ko: 'Дрібниця, а приємно', out: 'Мої заощадження!', win: 'Копійка гонку береже' } },
-  { id: 'kishka', f: true, name: 'Кішка', full: 'Іра Савчук', team: 'Дев\'ять життів', cls: 0, primary: 0x111827, accent: 0xa3e635, hex: '#a3e635', livery: 'twin', num: 9, rating: 1105, up: 4, love: 'eta',
+  { id: 'kishka', pupil: true, f: true, name: 'Кішка', full: 'Іра Савчук', team: 'Дев\'ять життів', cls: 0, primary: 0x111827, accent: 0xa3e635, hex: '#a3e635', livery: 'twin', num: 9, rating: 1105, up: 4, love: 'eta',
     cut: true, agg: 0.6, skill: 0.94, rampBias: 0.5, chipBias: 0.5, grudge: 0.6, style: 'мисливець', bio: 'Тихо підходить ззаду і б\'є у двері.',
     say: { hit: 'Ш-ш-ш! Пошкодуєш', ko: 'Мур. Спіймала', out: 'Ще вісім лишилось', win: 'Полювання вдалося' } },
   { id: 'skala', name: 'Скала', full: 'Остап Дорош', team: 'Карпатський граніт', cls: 2, primary: 0x15803d, accent: 0xfacc15, hex: '#22c55e', livery: 'stripe', num: 9, rating: 1160, up: 5, love: 'abt',
@@ -60,10 +60,10 @@ const ROSTER = [
   { id: 'lavyna', f: true, name: 'Лавина', full: 'Марта Гук', team: 'Схил 45', cls: 1, primary: 0x7c3aed, accent: 0xf8fafc, hex: '#a78bfa', livery: 'bolt', num: 45, rating: 1215, up: 6, love: 'nea',
     agg: 0.7, skill: 0.95, rampBias: 1.0, chipBias: 0.7, grudge: 0.5, style: 'каскадер', bio: 'Жодного трампліна не пропустить. Приземляється на дахи.',
     say: { hit: 'Готуй дах!', ko: 'Накрило з головою', out: 'М\'яка посадка не вдалась', win: 'Зверху видно краще' } },
-  { id: 'buran', name: 'Буран', full: 'Влад Сич', team: 'Північний вітер', cls: 1, primary: 0xf8fafc, accent: 0xf97316, hex: '#f97316', livery: 'stripe', num: 10, rating: 1270, up: 8, love: 'nte',
+  { id: 'buran', pupil: true, name: 'Буран', full: 'Влад Сич', team: 'Північний вітер', cls: 1, primary: 0xf8fafc, accent: 0xf97316, hex: '#f97316', livery: 'stripe', num: 10, rating: 1270, up: 8, love: 'nte',
     agg: 0.66, skill: 0.955, rampBias: 0.95, chipBias: 0.75, grudge: 0.4, style: 'каскадер', bio: 'Грає на публіку, стрибає на камеру.',
     say: { hit: 'Глядачам сподобалось!', ko: 'Оплески, будь ласка', out: 'Трюк не вдався', win: 'На біс не їжджу' } },
-  { id: 'vovk', name: 'Вовк', full: 'Роман Лісовий', team: 'Зграя', cls: 0, primary: 0x475569, accent: 0xfacc15, hex: '#eab308', livery: 'twin', num: 8, rating: 1335, up: 10, love: 'eta',
+  { id: 'vovk', pupil: true, name: 'Вовк', full: 'Роман Лісовий', team: 'Зграя', cls: 0, primary: 0x475569, accent: 0xfacc15, hex: '#eab308', livery: 'twin', num: 8, rating: 1335, up: 10, love: 'eta',
     cut: true, agg: 0.62, skill: 0.965, rampBias: 0.4, chipBias: 0.55, grudge: 0.7, style: 'мисливець', bio: 'Обирає слабшого й жене до кінця. Знає всі лісові стежки.',
     say: { hit: 'Я запам\'ятав запах', ko: 'Зграя сита', out: 'Ще завию', win: 'Ліс мій' } },
   { id: 'strila', f: true, name: 'Стріла', full: 'Соломія Яр', team: 'Апекс', cls: 0, primary: 0xdc2626, accent: 0xf8fafc, hex: '#f87171', livery: 'check', num: 1, rating: 1400, up: 12, love: 'teb',

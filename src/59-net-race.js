@@ -72,7 +72,7 @@ function sendStates() {
   const own = allRacers.filter(r => !r.remote && !r.gone); if (!own.length || !NET.peers.size) return;
   const b = new Float32Array(2 + own.length * NET_STRIDE); b[0] = NET.race.n; b[1] = own.length; let i = 2;
   for (const r of own) {
-    const flags = (r.onGround ? 1 : 0) | (r.turboActive ? 2 : 0) | (r.handbrake ? 4 : 0) | (r.drifting ? 8 : 0) | (r.brake > 0 ? 16 : 0) | (r.armorTimer > 0 ? 32 : 0) | (r.ramTimer > 0 ? 64 : 0);
+    const flags = (r.onGround ? 1 : 0) | (r.turboActive ? 2 : 0) | (r.handbrake ? 4 : 0) | (r.drifting ? 8 : 0) | (r.brake > 0 ? 16 : 0) | (r.armorTimer > 0 ? 32 : 0) | (r.ramTimer > 0 ? 64 : 0) | (r.superActive ? 128 : 0);
     b.set([r.nid, NET.race.clock, flags, r.pos.x, r.pos.y, r.pos.z, r.quat.x, r.quat.y, r.quat.z, r.quat.w, r.vel.x, r.vel.y, r.vel.z, r.ang.x, r.ang.y, r.ang.z,
       r.steer, r.throttle, r.hp, r.turbo, r.lap, r.totalProgress, r.ptsKO, r.ptsChips, r.ptsDrift, r.ptsSurvival, r.bestLap, r.kos, r.ramTimer, r.armorTimer, 0], i);
     i += NET_STRIDE;
@@ -123,7 +123,7 @@ Object.assign(Racer.prototype, {
     }
     this.updateBasis();
     this.speed = this.vel.length(); this.forwardSpeed = this.driveSpeed = this.vel.dot(this._F); this.lateralSpeed = this.vel.dot(this._S);
-    this.onGround = !!(f & 1); this.turboActive = this.alive && !!(f & 2); this.handbrake = !!(f & 4); this.drifting = !!(f & 8); this.brake = f & 16 ? 1 : 0;
+    this.onGround = !!(f & 1); this.turboActive = this.alive && !!(f & 2); this.superActive = this.turboActive && !!(f & 128); this.handbrake = !!(f & 4); this.drifting = !!(f & 8); this.brake = f & 16 ? 1 : 0;
     this.driftK = clamp(this.driftK + (this.drifting ? 7 : -3.5) * dt, 0, 1);
     const slip = clamp(Math.abs(Math.atan2(this.lateralSpeed, Math.abs(this.forwardSpeed) + 2.5)) * 2.2, 0, 1), sc = this.cls.scale;
     for (const w of this.wheelState) {
