@@ -35,7 +35,7 @@ const REVERSE_AFTER = 0.4; // seconds the car stands with the brake held before 
 // thrust: push of the nitro on top of the engine, m/s2; `cls.nitro` multiplies it (tuning, see tunedClass)
 // Clean drifts refill the tank (fill, % per drift point) and charge the supernitro (charge). A full charge makes the next
 // press of nitro a supernitro: it burns for superTime seconds and leaves the ordinary tank alone.
-const NITRO = { thrust: 5, superThrust: 10, superTime: 3, fill: 0.5, charge: 0.6 };
+const NITRO = { thrust: 8, superThrust: 15, superTime: 3, fill: 0.5, charge: 0.6 };
 
 // stiff, damp: the wall as a spring (rad/s) and damper (1 = no bounce at all); mu: how hard it rubs; maxDepth: it never gives more, m
 const WALL = { stiff: 30, damp: 0.8, mu: 0.16, logMu: 0.3, arenaMu: 0.2, maxDepth: 0.85 };
@@ -177,9 +177,8 @@ class Racer {
         }
         // the slide keeps some power on by itself, so one thumb can go from gas to handbrake
         throttle = handbrake || pulled && !this.drifting ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake && !document.hidden ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
-        if (INPUT.boost && (throttle === 0 || pulled || brake || this.turbo <= 3 && !this.superReady())) INPUT.boost = false;
-        if (INPUT.latch && (pulled || brake || this.turbo <= 3 && !this.superReady())) INPUT.latch = false; // two hands: one press burns until the tank is empty or the brake is pressed
-        wantTurbo = (INPUT.turbo || INPUT.boost || INPUT.latch) && !pulled && !brake;
+        if (pulled || brake || this.turbo <= 3 && !this.superReady()) INPUT.nitro = false; // one press burns until the tank is empty or the brake is pressed
+        wantTurbo = INPUT.nitro;
         if (wantTurbo && (this.turbo > 3 || this.superReady()) && !handbrake) throttle = 1; // nitro drives the car by itself, the thumb may leave the gas
       } else if (this.brain) {
         const c = this.brain.drive(dt);
@@ -202,14 +201,21 @@ class Racer {
     const rate = (this.isPlayer && Math.abs(INPUT.steerAxis) < 0.08 ? 4.5 : 7) * dt;
     this.steer += clamp(target - this.steer, -rate, rate);
     // turbo
+    const lit = this.turboActive;
     this.turboActive = wantTurbo && (this.turbo > 3 || this.superReady()) && throttle > 0 && this.alive;
     if (this.turboActive && this.superCharge >= 100) { this.superCharge = 0; this.superLeft = NITRO.superTime; if (this.isPlayer) showToast('Супернітро!', 'gold'); }
     this.superActive = this.turboActive && this.superLeft > 0;
+    if (this.turboActive && !lit) this.igniteNitro();
     if (this.superActive) this.superLeft -= dt;
     else if (this.turboActive) this.turbo = Math.max(0, this.turbo - 30 * (this.cls.turboUse || 1) * dt); else this.turbo = Math.min(100, this.turbo + 6.5 * (this.cls.turboFill || 1) * dt);
     return steerIn;
   }
 
+  // the kick at the moment the nitro lights up
+  igniteNitro() {
+    if (this.isPlayer) STATE.shake = Math.max(STATE.shake, this.superActive ? 0.9 : 0.55);
+    if (this.isPlayer || this.superActive) spawnShockwave(this.pos.x - this._F.x * 2, this.pos.y - 0.2, this.pos.z - this._F.z * 2, this.superActive ? 0x8b5cf6 : 0xff8a3d, this.superActive ? 6 : 4);
+  }
   superReady() { return this.superCharge >= 100 || this.superLeft > 0; }
   canReverse() { return this.forwardSpeed < 1.5; }
   updateDrift(pulled, steerIn) {
@@ -385,7 +391,7 @@ class Racer {
     if (this.turboActive && this.onGround && !this.drifting) _force.addScaledVector(F, m * (this.superActive ? NITRO.superThrust : NITRO.thrust) * (cls.nitro || 1));
 
     // aero drag (top speed), downforce
-    const topV = cls.top * (this.superActive ? 1.25 : this.turboActive ? 1.12 : 1);
+    const topV = cls.top * (this.superActive ? 1.32 : this.turboActive ? 1.18 : 1);
     const cdA = (Pm / topV - 0.3) / (topV * topV) * m;
     const vh = Math.hypot(this.vel.x, this.vel.z);
     _force.x -= this.vel.x * vh * cdA; _force.z -= this.vel.z * vh * cdA;
@@ -743,7 +749,7 @@ class Racer {
     if (Math.abs(this.mud - this.paintMud) > 0.03) { this.paintMud = this.mud; this.model.paint.color.setHex(this.profile.primary).lerp(MUD_PAINT, this.mud * 0.72); }
     if (this.fxTimer > 0.03) {
       this.fxTimer = 0;
-      if (this.turboActive) { const p = this.localToWorld(-0.55 * this.cls.scale, 0.32 - COM_H, -2.4 * this.cls.scale, _p); emitTurboFlame(p.x, p.y, p.z, F.x, F.z, this.superActive); }
+      if (this.turboActive) for (const x of [-0.55, 0.55]) { const p = this.localToWorld(x * this.cls.scale, 0.32 - COM_H, -2.4 * this.cls.scale, _p); emitTurboFlame(p.x, p.y, p.z, F.x, F.z, this.superActive); }
       let missing = 0; for (const k in this.model.wheels) if (!this.model.wheels[k].attached) missing++;
       if (missing && this.speed > 6 && Math.random() < 0.5) emitSparks(this.pos.x, this.pos.y - 0.4, this.pos.z, 1, 5);
     }
@@ -951,7 +957,7 @@ class Racer {
     m.root.position.lerpVectors(this.prevPos, this.pos, alpha);
     m.root.quaternion.slerpQuaternions(this.prevQuat, this.quat, alpha);
     m.exhaustFlame.visible = this.turboActive && this.alive;
-    if (m.exhaustFlame.visible) { const f = 0.8 + Math.random() * 0.5; m.exhaustFlame.scale.set(1.2, 1.2, f * (this.superActive ? 2.2 : 1.5)); m.flameMat.color.setHex(Math.random() < 0.5 ? 0x7fd8ff : 0xffb36b); }
+    if (m.exhaustFlame.visible) { const f = 0.8 + Math.random() * 0.5; m.exhaustFlame.scale.set(1.5, 1.5, f * (this.superActive ? 3.4 : 2.2)); m.flameMat.color.setHex(Math.random() < 0.5 ? 0x7fd8ff : 0xffb36b); }
     m.armorAura.visible = this.armorTimer > 0 && this.alive;
     m.ramGlow.visible = this.ramTimer > 0 && this.alive;
     if (m.armorAura.visible) { m.armorMat.uniforms.time.value = STATE.elapsed; m.armorMat.uniforms.power.value = this.armorTimer < 2 ? (Math.sin(STATE.elapsed * 20) > 0 ? 1 : 0.3) : 1; }
