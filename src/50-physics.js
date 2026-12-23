@@ -178,7 +178,8 @@ class Racer {
         // the slide keeps some power on by itself, so one thumb can go from gas to handbrake
         throttle = handbrake || pulled && !this.drifting ? 0 : Math.max(INPUT.up ? 1 : 0, INPUT.throttleAxis, autoGasOn() && !brake && !document.hidden ? 1 : 0, this.drifting && INPUT.handbrake && !brake ? 0.6 : 0);
         if (INPUT.boost && (throttle === 0 || pulled || brake || this.turbo <= 3 && !this.superReady())) INPUT.boost = false;
-        wantTurbo = (INPUT.turbo || INPUT.boost) && !pulled && !brake;
+        if (INPUT.latch && (pulled || brake || this.turbo <= 3 && !this.superReady())) INPUT.latch = false; // two hands: one press burns until the tank is empty or the brake is pressed
+        wantTurbo = (INPUT.turbo || INPUT.boost || INPUT.latch) && !pulled && !brake;
         if (wantTurbo && (this.turbo > 3 || this.superReady()) && !handbrake) throttle = 1; // nitro drives the car by itself, the thumb may leave the gas
       } else if (this.brain) {
         const c = this.brain.drive(dt);

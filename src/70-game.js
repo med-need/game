@@ -696,7 +696,7 @@ function togglePause() {
 }
 function setCamera(i) { SETTINGS.camera = i; saveSettings(); const p = CAMERA_PRESETS[i]; $('camera-label').textContent = p.name; camera.fov = p.fov; camera.updateProjectionMatrix(); }
 function cycleCamera() { setCamera((SETTINGS.camera + 1) % CAMERA_PRESETS.length); showToast('Камера: ' + CAMERA_PRESETS[SETTINGS.camera].name.toLowerCase(), ''); }
-function setAutoGas(on) { SETTINGS.autoGas = on; INPUT.boost = false; saveSettings(); syncMenu(); }
+function setAutoGas(on) { SETTINGS[twoHands() ? 'autoGas2' : 'autoGas'] = on; INPUT.boost = false; saveSettings(); syncMenu(); }
 function toggleSound() { SETTINGS.sound = !SETTINGS.sound; saveSettings(); audio.setMuted(!SETTINGS.sound); syncMenu(); }
 
 // =====================================================================

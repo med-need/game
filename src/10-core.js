@@ -67,7 +67,7 @@ const DIFFICULTY = {
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
   carClass: 1, color: 0, track: 'thaw', arena: 'iron', arenaRule: 'battle', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
-  quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null
+  quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null, autoGas2: false
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // the world: 'race' | 'arena'. SETTINGS.mode adds the rules: 'knockout' is driven on the race tracks
 function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(HELD ? { ...SETTINGS, ...HELD } : SETTINGS)); } catch (e) {} }
@@ -78,9 +78,9 @@ const CONFIG = {
   isTouch: ('ontouchstart' in window || navigator.maxTouchPoints > 0) && window.matchMedia('(pointer: coarse)').matches
 };
 
-// two-hand layout: arrows under both thumbs leave no place for a gas pedal, so the car drives by itself
+// two-hand layout: arrows under both thumbs, pedals in the middle. It has its own auto-gas switch, off until asked for
 const twoHands = () => CONFIG.isTouch && SETTINGS.steering === 'split';
-const autoGasOn = () => twoHands() || (SETTINGS.autoGas === null ? CONFIG.isTouch : SETTINGS.autoGas); // default: on for touch screens
+const autoGasOn = () => twoHands() ? !!SETTINGS.autoGas2 : (SETTINGS.autoGas === null ? CONFIG.isTouch : SETTINGS.autoGas); // default: on for touch screens
 
 const STATE = {
   phase: 'boot',            // boot | menu | countdown | racing | finished | paused | grid (starting grid screen) | netwait (online: loading)
@@ -89,7 +89,7 @@ const STATE = {
   leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0
 };
 
-const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, boost: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
+const INPUT = { up: false, down: false, left: false, right: false, handbrake: false, turbo: false, boost: false, latch: false, steerAxis: 0, throttleAxis: 0, brakeAxis: 0, touchSteer: 0 };
 
 // -------------------- MATH UTILS --------------------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
