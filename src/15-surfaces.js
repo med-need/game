@@ -193,7 +193,7 @@ function createSurfaceRoadMaterial(track) {
 }
 function buildSurfaceRoad() {
   const lats = []; for (let c = 0; c <= 6; c++) lats.push(-HALF_ROAD + c * ROAD_WIDTH / 6);
-  const g = trackRibbon(0, TRACK_SAMPLES, lats, (p) => p.y + 0.02, (k, c, L) => [L, k * SAMPLE_LEN]);
+  const g = trackRibbon(0, TRACK_SAMPLES, lats, (p, L, x, z, k) => p.y + liftAt(k, L) + 0.02, (k, c, L) => [L, k * SAMPLE_LEN]);
   g.setAttribute('road', g.attributes.uv); g.deleteAttribute('uv');
   const road = new THREE.Mesh(g, createSurfaceRoadMaterial(TRACK)); road.receiveShadow = true; scene.add(road);
 }

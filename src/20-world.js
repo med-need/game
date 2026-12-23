@@ -259,10 +259,20 @@ const glowTex = createRadialTexture([[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(255
 // =====================================================================
 const idxWrap = (i) => ((i % TRACK_SAMPLES) + TRACK_SAMPLES) % TRACK_SAMPLES;
 const idxDelta = (from, to) => { let d = to - from; if (d > TRACK_SAMPLES / 2) d -= TRACK_SAMPLES; if (d < -TRACK_SAMPLES / 2) d += TRACK_SAMPLES; return d; };
+// front straight in the south heading east; the line is `back` metres before its middle
+function ovalPath(cx, cz, half, R, back) {
+  const p = [], arc = (x, a0) => { for (let k = 1; k < 9; k++) { const a = a0 - k * Math.PI / 9; p.push([x + Math.cos(a) * R, 0, cz + Math.sin(a) * R]); } };
+  const line = (x0, x1, z) => { const n = Math.max(1, Math.round(Math.abs(x1 - x0) / 24)); for (let k = 0; k <= n; k++) p.push([lerp(x0, x1, k / n), 0, z]); };
+  line(cx - back, cx + half, cz + R); arc(cx + half, Math.PI / 2);
+  line(cx + half, cx - half, cz - R); arc(cx - half, -Math.PI / 2);
+  line(cx - half, cx - back, cz + R); p.pop();
+  return p;
+}
+// lapK: what bots really need for a qualifying lap against the estimate of qualiRun; measure it again when a track or the bots change
 const TRACK_DEFS = {
   // winter thaw: every stretch of the road is a different surface
   thaw: {
-    name: 'Відлига', tension: 0.5, thaw: true,
+    name: 'Відлига', lapK: 0.985, tension: 0.5, thaw: true,
     path: [[-60, 0, 40], [-60, 1, -60], [-30, 4, -140], [40, 7, -172], [98, 9, -130], [84, 6, -60], [30, 4, -15], [52, 3, 45], [125, 6, 28], [185, 10, -30], [238, 7, 25], [205, 3, 100], [125, 1, 112], [60, 2, 165], [-20, 1, 172], [-62, 0, 115]],
     // from / to: positions along the lap (0-480); band: metres across the road, minus is the left side; later entries lie on top
     zones: [
@@ -284,7 +294,7 @@ const TRACK_DEFS = {
   },
   // over the pass from winter into spring and back: nearly all asphalt, and a bog road through the forest that the game never mentions
   spring: {
-    name: 'Веснянка', tension: 0.5, spring: true,
+    name: 'Веснянка', lapK: 0.95, tension: 0.5, spring: true,
     path: [[-110, 0, 45], [-110, 1, -50], [-92, 4, -135], [-28, 8, -178], [42, 10, -140], [108, 9, -128], [168, 7, -178], [238, 5, -150], [246, 3, -75], [212, 2, -8], [232, 1.5, 62], [288, 1, 118], [268, 1, 196], [196, 1, 222], [126, 1.5, 190], [60, 2, 172], [-6, 2, 196], [-70, 1, 186], [-108, 0, 130]],
     // 0 = deep winter in the west, 1 = spring in the east
     season: (x, z) => smoothstep(-35, 190, x + (vnoise(x * 0.018 + 9, z * 0.018) - 0.5) * 70),
@@ -303,8 +313,16 @@ const TRACK_DEFS = {
     cut: { path: [[219, -28], [206, 14], [185, 54], [179, 90], [152, 121], [130, 144], [105, 157], [86, 171], [62, 181]], half: 4.6, wall: 6.4, dip: 1.6,
       pools: [{ at: 0.42, lat: -1.8, rs: 7, rl: 2.6 }, { at: 0.63, lat: 1.6, rs: 6, rl: 2.4 }] }
   },
+  // speedway: two straights, two banked turns, anticlockwise. The start line is path[0]
+  oval: {
+    name: 'Овал', lapK: 0.94, tension: 0.5, grid: 16, tilt: 0.25,
+    path: ovalPath(72, 2, 145, 62, 50),
+    zones: [{ surf: ASPHALT, from: 470, to: 250 }, { surf: ASPHALT, from: 230, to: 10 }],
+    ice: [],
+    ramps: [{ trackIdx: 38, lat: 5, len: 11.5, wid: 7.4, h: 2.2 }, { trackIdx: 226, lat: -5, len: 11.5, wid: 7.4, h: 2.2 }, { trackIdx: 252, lat: 5.2, len: 11.5, wid: 7.4, h: 2.4 }]
+  },
   ring: {
-    name: 'Крижане Кільце', tension: 0.48,
+    name: 'Крижане Кільце', lapK: 0.968, tension: 0.48,
     path: [[0, 0.0, 0], [0, 0.6, -82], [26, 2.6, -142], [88, 5.0, -152], [142, 6.0, -110], [146, 4.2, -30], [110, 2.2, 22], [144, 1.2, 88], [114, 2.6, 148], [44, 2.0, 156], [0, 0.4, 106]],
     // ice patches: index centre, lateral centre, radii
     ice: [{ ic: 92, lc: -3.5, ri: 14, rl: 6.5 }, { ic: 228, lc: 4.0, ri: 12, rl: 6.0 }, { ic: 300, lc: -5.0, ri: 13, rl: 5.0 }, { ic: 432, lc: 3.0, ri: 12, rl: 6.5 }],
@@ -313,7 +331,7 @@ const TRACK_DEFS = {
 };
 function makeTrack(id) {
   const def = TRACK_DEFS[id], curve = new THREE.CatmullRomCurve3(def.path.map(p => new THREE.Vector3(p[0], p[1], p[2])), true, 'catmullrom', def.tension);
-  const t = { id, name: def.name, thaw: !!def.thaw, season: def.season || null, cut: null, length: curve.getLength(), points: [], tangents: [], rights: [], ice: def.ice, signs: (def.signs || []).map(([surf, at]) => ({ surf, at })), group: new THREE.Group(), built: false, line: null, map: null };
+  const t = { id, name: def.name, thaw: !!def.thaw, season: def.season || null, cut: null, grid: def.grid || 0, tilt: null, length: curve.getLength(), points: [], tangents: [], rights: [], ice: def.ice, signs: (def.signs || []).map(([surf, at]) => ({ surf, at })), group: new THREE.Group(), built: false, line: null, map: null };
   t.sampleLen = t.length / TRACK_SAMPLES;
   for (let i = 0; i < TRACK_SAMPLES; i++) {
     const p = curve.getPointAt(i / TRACK_SAMPLES), g = curve.getTangentAt(i / TRACK_SAMPLES), h = new THREE.Vector3(g.x, 0, g.z).normalize();
@@ -322,6 +340,11 @@ function makeTrack(id) {
     t.points.push(p); t.tangents.push(h); t.rights.push(new THREE.Vector3(-h.z, 0, h.x));
   }
   if (def.zones) t.map = buildSurfaceMap(t, def.zones);
+  if (def.tilt) { // the outside of a turn is higher; the slope follows the curvature and grows over some 50 m
+    const turn = t.tangents.map((g, i) => { const q = t.tangents[idxWrap(i + 1)]; return Math.asin(clamp(g.z * q.x - g.x * q.z, -1, 1)); }), W = 12;
+    const mean = turn.map((_, i) => { let s = 0; for (let d = -W; d <= W; d++) s += turn[idxWrap(i + d)] * (1 + Math.cos(d / (W + 1) * Math.PI)); return s; }), top = Math.max(...mean);
+    t.tilt = Float32Array.from(mean, (v) => def.tilt * clamp(v / top, 0, 1));
+  }
   t.ramps = def.ramps.map(sp => {
     const p = t.points[sp.trackIdx], g = t.tangents[sp.trackIdx], r = t.rights[sp.trackIdx], yaw = Math.atan2(g.x, g.z);
     return { ...sp, x: p.x + r.x * sp.lat, z: p.z + r.z * sp.lat, y: p.y, yaw, cos: Math.cos(yaw), sin: Math.sin(yaw) };
@@ -329,6 +352,9 @@ function makeTrack(id) {
   if (def.cut) t.cut = makeCut(t, def.cut);
   return t;
 }
+// how much a banked turn raises the road (and the edge beyond it) at sample i
+const liftOf = (tilt, lat) => tilt * (clamp(lat, -HALF_ROAD, BARRIER_LAT + 1) + HALF_ROAD);
+const liftAt = (i, lat) => (TRACK.tilt ? liftOf(TRACK.tilt[idxWrap(i)], lat) : 0);
 const TRACKS = {};
 let TRACK, TRACK_LENGTH, SAMPLE_LEN, trackPoints, trackTangents, trackRights, ICE_PATCHES, RAMPS;
 function useTrack(id) {
@@ -382,6 +408,7 @@ function queryMain(x, z, hintIdx, res) {
   res.tx = tx; res.tz = tz; res.rx = -tz; res.rz = tx;
   res.lateral = (x - px) * res.rx + (z - pz) * res.rz;
   res.dist = Math.abs(res.lateral);
+  if (TRACK.tilt) res.y += liftOf(lerp(TRACK.tilt[i0], TRACK.tilt[i1], t), res.lateral);
   return res;
 }
 
@@ -448,7 +475,10 @@ function cutSurface(C, u, lat, x, z) {
   for (const p of C.pools) if (Math.hypot((u - p.u) / p.rs, (lat - p.lat) / p.rl) < 1 + (vnoise(x * 0.5, z * 0.5) - 0.5) * 0.5) return WATER;
   return MUD;
 }
-function gridSlot(id) { const row = Math.floor(id / 3), col = id % 3; return { idx: idxWrap(-6 - row * 6 - (col === 1 ? 2 : 0)), lat: (col - 1) * 5.6, row, col }; }
+function gridSlot(id) {
+  if (TRACK.grid) { const row = id >> 1, col = id & 1; return { idx: idxWrap(-5 - row * 4 - col * 2), lat: col ? 4.4 : -4.4 }; } // two by two, pole on the inside
+  const row = Math.floor(id / 3), col = id % 3; return { idx: idxWrap(-6 - row * 6 - (col === 1 ? 2 : 0)), lat: (col - 1) * 5.6 };
+}
 function bankProfile(a) { // a = metres beyond road edge
   if (a <= 0) return 0;
   if (a <= 3.4) return 0.6 * smoothstep(0, 3.4, a);
@@ -501,8 +531,8 @@ function terrainInfo(x, z) {
   const q = queryMain(x, z, -1, _tqT);
   let a = q.dist - HALF_ROAD;
   const hills = (fbm(x * 0.006, z * 0.006, 4) - 0.45) * 26 + (fbm(x * 0.02 + 7, z * 0.02 - 3, 3) - 0.5) * 5;
-  const near = q.y + bankProfile(Math.max(a, 0)) - (a < 10.5 ? 0.6 : 0);
-  const w = smoothstep(9, 70, a);
+  const near = q.y + bankProfile(Math.max(a, 0)) - (a < 10.5 ? (TRACK.tilt ? 1.2 : 0.6) : 0);
+  const w = !TRACK.grid ? smoothstep(9, 70, a) : q.lateral < 0 ? 0 : smoothstep(40, 130, a); // a speedway stands on flat ground
   let h = lerp(near, Math.max(near - 1, hills + q.y * 0.6), w);
   const C = TRACK.cut;
   if (C && a > 0 && inCutBox(C, x, z)) { // the forest floor comes down to the side road
@@ -587,7 +617,7 @@ function buildTrack() {
   const hfn = (p, L, x, z, k) => {
     const a = Math.abs(L) - HALF_ROAD;
     const cg = a > 0 ? cutGround(x, z, idxWrap(k)) : null; if (cg) return cg.h - 0.03;
-    let h = p.y + bankProfile(a);
+    let h = p.y + liftAt(k, L) + bankProfile(a);
     if (a > 3.6) h += (fbm(x * 0.15, z * 0.15, 2) - 0.5) * 0.9 * smoothstep(3.6, 6, a);
     if (a >= 10.4) h = Math.max(h, terrainInfo(x, z).h + 0.05);
     return h + 0.01;
@@ -616,7 +646,7 @@ function buildTrack() {
   line.receiveShadow = true; scene.add(line);
   const slotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, polygonOffset: true, polygonOffsetFactor: -3, depthWrite: false });
   const slotGeo = new THREE.PlaneGeometry(2.8, 0.35); slotGeo.rotateX(-Math.PI / 2);
-  for (let id = 0; id < 6; id++) {
+  for (let id = 0; id < (TRACK.grid || 6); id++) {
     const g = gridSlot(id), p = trackPoints[g.idx], r = trackRights[g.idx], t = trackTangents[g.idx];
     const m = new THREE.Mesh(slotGeo, slotMat);
     m.position.set(p.x + r.x * g.lat + t.x * 3.0, p.y + 0.05, p.z + r.z * g.lat + t.z * 3.0);
@@ -661,13 +691,13 @@ function buildBarriersAndPoles() {
       const L = side * (BARRIER_LAT + 0.35);
       const x = p.x + r.x * L, z = p.z + r.z * L; if (inCut(x, z, 1.1)) continue; // the way into the forest is open
       slots[(side > 0 ? 240 : 0) + i / 2] = blocks.length;
-      blocks.push({ x, z, nx: r.x * side, nz: r.z * side, push: 0, y: p.y + bankProfile(BARRIER_LAT + 0.35 - HALF_ROAD), yaw: Math.atan2(t.x, t.z), c: blocks.length % 2 });
+      blocks.push({ x, z, nx: r.x * side, nz: r.z * side, push: 0, y: p.y + liftAt(i, L) + bankProfile(BARRIER_LAT + 0.35 - HALF_ROAD), yaw: Math.atan2(t.x, t.z), c: blocks.length % 2 });
     }
   }
   const bGeo = new THREE.BoxGeometry(0.7, 0.95, SAMPLE_LEN * 2 * 0.94);
   const bMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.0 });
   const im = new THREE.InstancedMesh(bGeo, bMat, blocks.length);
-  const o = new THREE.Object3D(), cRed = new THREE.Color(TRACK.thaw || TRACK.season ? 0xf2a516 : 0xd9262b), cWhite = new THREE.Color(0xf4f6f8);
+  const o = new THREE.Object3D(), cRed = new THREE.Color(TRACK.grid ? 0x1f5fbf : TRACK.thaw || TRACK.season ? 0xf2a516 : 0xd9262b), cWhite = new THREE.Color(0xf4f6f8);
   blocks.forEach((b, i) => { o.position.set(b.x, b.y + 0.42, b.z); o.rotation.set(0, b.yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, b.c ? cRed : cWhite); });
   im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
   TRACK.barrier = { im, blocks, slots, moving: new Set() };
@@ -677,7 +707,7 @@ function buildBarriersAndPoles() {
   for (let i = 0; i < TRACK_SAMPLES; i += 8) for (const side of [-1, 1]) {
     const p = trackPoints[i], r = trackRights[i], L = side * (BARRIER_LAT + 1.6);
     if (inCut(p.x + r.x * L, p.z + r.z * L, 1.5)) continue;
-    poles.push({ x: p.x + r.x * L, z: p.z + r.z * L, y: p.y + bankProfile(BARRIER_LAT + 1.6 - HALF_ROAD) });
+    poles.push({ x: p.x + r.x * L, z: p.z + r.z * L, y: p.y + liftAt(i, L) + bankProfile(BARRIER_LAT + 1.6 - HALF_ROAD) });
   }
   const pGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6);
   const pMat = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.5, emissive: 0xff5a00, emissiveIntensity: 0.0 });
@@ -698,11 +728,11 @@ function buildLightTowers() {
     let side = (Math.floor(i / 34) % 2) ? 1 : -1;
     if (inCut(trackPoints[i].x + trackRights[i].x * side * 19, trackPoints[i].z + trackRights[i].z * side * 19, 4)) side = -side;
     const p = trackPoints[i], r = trackRights[i];
-    const L = side * (BARRIER_LAT + 3.2), x = p.x + r.x * L, z = p.z + r.z * L, y = p.y + bankProfile(BARRIER_LAT + 3.2 - HALF_ROAD);
+    const L = side * (BARRIER_LAT + 3.2), x = p.x + r.x * L, z = p.z + r.z * L, y = p.y + liftAt(i, L) + bankProfile(BARRIER_LAT + 3.2 - HALF_ROAD);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 12, 8), poleMat); pole.position.set(x, y + 6, z); pole.castShadow = true; scene.add(pole);
     const head = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 1.0), headMat); head.position.set(x - r.x * side * 1.0, y + 12, z - r.z * side * 1.0);
     head.lookAt(p.x, p.y, p.z); scene.add(head);
-    const g = trackRibbon(i - 9, i + 9, [L * 0.0 - 13, -6, 0, 6, 13].map(v => v + side * 3), (pt) => pt.y + 0.06, (k, c) => [c / 4, (k - (i - 9)) / 18]);
+    const g = trackRibbon(i - 9, i + 9, [L * 0.0 - 13, -6, 0, 6, 13].map(v => v + side * 3), (pt, lat, x, z, k) => pt.y + liftAt(k, lat) + 0.06, (k, c) => [c / 4, (k - (i - 9)) / 18]);
     const pool = new THREE.Mesh(g, poolMat); pool.renderOrder = 2; scene.add(pool); lightPools.push(pool);
   }
   return poolMat;
@@ -768,7 +798,7 @@ function buildTrees() {
     const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * 480;
     const x = 72 + Math.cos(a) * rad, z = 2 + Math.sin(a) * rad;
     const ti = terrainInfo(x, z);
-    if (ti.a < 13) continue;
+    if (ti.a < 13 || TRACK.grid && (_tqT.lateral < 0 || ti.a < 44)) continue; // the infield and the stands of a speedway stay clear
     if (ti.a > 60 && r() < 0.5) continue; // denser near the track
     let v = r() < 0.5 ? 0 : 1;
     if (S && S(x, z) + (r() - 0.5) * 0.35 > 0.42) { const k = r(); v = k < 0.42 ? 2 : k < 0.68 ? 3 : k < 0.92 ? 4 : 5; }
@@ -789,7 +819,7 @@ function buildTrees() {
   });
   // rocks
   const rocks = [];
-  for (let i = 0; i < 160; i++) { const a = r() * 6.28, rad = 30 + r() * 420; const x = 72 + Math.cos(a) * rad, z = Math.sin(a) * rad; const ti = terrainInfo(x, z); if (ti.a > 12) rocks.push({ x, z, y: ti.h, s: 0.8 + r() * 2.2, rot: r() * 6 }); }
+  for (let i = 0; i < 160; i++) { const a = r() * 6.28, rad = 30 + r() * 420; const x = 72 + Math.cos(a) * rad, z = Math.sin(a) * rad; const ti = terrainInfo(x, z); if (ti.a > 12 && !(TRACK.grid && (_tqT.lateral < 0 || ti.a < 44))) rocks.push({ x, z, y: ti.h, s: 0.8 + r() * 2.2, rot: r() * 6 }); }
   const rim = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0x6b7a8f, roughness: 0.9, flatShading: true }), rocks.length);
   rocks.forEach((k, i) => { o.position.set(k.x, k.y + k.s * 0.2, k.z); o.rotation.set(k.rot, k.rot * 0.7, 0); o.scale.set(k.s * 1.2, k.s * 0.6, k.s); o.updateMatrix(); rim.setMatrixAt(i, o.matrix); });
   rim.castShadow = true; rim.receiveShadow = true; scene.add(rim);
@@ -825,10 +855,10 @@ function buildSponsorBoards() {
   const busy = (i) => TRACK.signs.some(s => Math.abs(idxWrap(s.at - i + 240) - 240) < 7) || Math.abs((i - 10) % 34) < 4 || Math.abs((i - 10) % 34) > 30 || i < 30 || i > 470;
   for (let n = 0; n < 9; n++) {
     let i = 34 + n * 49; while (busy(i)) i++;
-    const p = trackPoints[i], r = trackRights[i], t = trackTangents[i], out = BARRIER_LAT + 5.8; let side = n % 2 ? 1 : -1;
+    const p = trackPoints[i], r = trackRights[i], t = trackTangents[i], out = BARRIER_LAT + 5.8; let side = n % 2 && !TRACK.grid ? 1 : -1;
     if (inCut(p.x + r.x * side * out, p.z + r.z * side * out, 7)) side = -side;
     const L = side * out, g = new THREE.Group();
-    g.position.set(p.x + r.x * L, p.y + bankProfile(out - HALF_ROAD), p.z + r.z * L);
+    g.position.set(p.x + r.x * L, p.y + liftAt(i, L) + bankProfile(out - HALF_ROAD), p.z + r.z * L);
     g.scale.setScalar(1.25);
     g.rotation.y = Math.atan2(-t.x - r.x * side * 0.4, -t.z - r.z * side * 0.4);
     for (const px of [-2.6, 2.6]) { const c = new THREE.Mesh(poleG, pole); c.position.set(px, 1.4, -0.16); g.add(c); }
@@ -837,8 +867,8 @@ function buildSponsorBoards() {
   }
 }
 
-function buildGrandstand() {
-  const i = 14, p = trackPoints[i], r = trackRights[i], t = trackTangents[i];
+function buildGrandstand(i) {
+  const p = trackPoints[i], r = trackRights[i], t = trackTangents[i];
   const side = 1, L = side * (BARRIER_LAT + 9);
   const g = new THREE.Group(); g.position.set(p.x + r.x * L, p.y + bankProfile(BARRIER_LAT + 9 - HALF_ROAD) - 0.3, p.z + r.z * L);
   g.rotation.y = Math.atan2(-side * r.x, -side * r.z);
@@ -854,7 +884,7 @@ function buildGrandstand() {
   const cim = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.28, 0.5, 2, 6), new THREE.MeshStandardMaterial({ roughness: 0.8 }), crowdPos.length);
   const o = new THREE.Object3D(), pal = [0xef4444, 0x3b82f6, 0xfacc15, 0x22c55e, 0xf97316, 0xffffff, 0x111827, 0xa855f7];
   crowdPos.forEach((c, k) => { o.position.set(c[0], c[1], c[2]); o.updateMatrix(); cim.setMatrixAt(k, o.matrix); cim.setColorAt(k, new THREE.Color(pal[k % pal.length])); });
-  g.add(cim); crowds.push({ mesh: cim, base: crowdPos });
+  g.add(cim); crowds.push({ mesh: cim, base: crowdPos, at: g.position });
   scene.add(g);
 }
 const _crowdO = new THREE.Object3D();
@@ -862,7 +892,7 @@ function animateCrowd(t) {
   if (STATE.frame % 3) return;
   for (const cr of crowds) {
     let ob = cr.mesh, shown = true; while (ob) { if (!ob.visible) { shown = false; break; } ob = ob.parent; }
-    if (!shown) continue;
+    if (!shown || TRACK.grid && cr.at && cr.at.distanceToSquared(camera.position) > 130 * 130) continue; // a speedway has a dozen stands
     const o = _crowdO, base = cr.base;
     for (let k = 0; k < base.length; k++) {
       const c = base[k]; const j = Math.max(0, Math.sin(t * 7 + k * 1.7)) * 0.22 * (STATE.phase === 'racing' ? 1 : 0.3);
@@ -980,7 +1010,7 @@ function resetReeds() { const R = TRACK.cut && TRACK.cut.reeds; if (!R) return; 
 function updateReeds(dt) {
   const R = TRACK.cut && TRACK.cut.reeds; if (!R || MODE !== 'race') return; let dirty = false;
   for (const c of allRacers) {
-    if (!inCutBox(TRACK.cut, c.pos.x, c.pos.z)) continue;
+    if (c.gone || !inCutBox(TRACK.cut, c.pos.x, c.pos.z)) continue;
     for (let i = 0; i < R.list.length; i++) { const r = R.list[i], dx = r.x - c.pos.x, dz = r.z - c.pos.z; if (dx * dx + dz * dz < 4.4 && r.down < 0.95) { r.down = 1; r.dir = Math.atan2(c.vel.x, c.vel.z); setReed(R, i); dirty = true; } }
   }
   for (let i = STATE.frame % 6; i < R.list.length; i += 6) { const r = R.list[i]; if (r.down > 0) { r.down = Math.max(0, r.down - dt * 6 * 0.035); setReed(R, i); dirty = true; } }
@@ -1000,6 +1030,42 @@ function buildSpringPlants() {
   const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.7 }), spots.length), pal = [0xffd93b, 0xffffff, 0xffc21f, 0xb79cf0].map(c => new THREE.Color(c));
   spots.forEach((s, i) => { o.position.set(...s); o.scale.setScalar(0.8 + r() * 0.8); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, pal[(vnoise(s[0] * 0.08, s[2] * 0.08) * 7 + r()) & 3]); });
   im.receiveShadow = true; scene.add(im);
+}
+
+// ---------- speedway: stands along both straights and a scoring tower in the infield ----------
+function buildSpeedway() {
+  for (let i = -30; i <= 72; i += 17) buildGrandstand(idxWrap(i));
+  for (let i = 214; i <= 316; i += 17) buildGrandstand(i);
+  const i = 14, L = -(HALF_ROAD + 27), p = trackPoints[i], r = trackRights[i], g = new THREE.Group(); g.position.set(p.x + r.x * L, 0.4, p.z + r.z * L);
+  const steel = new THREE.MeshStandardMaterial({ color: 0x1b2438, roughness: 0.45, metalness: 0.6 });
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 1024; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35 }); NIGHT_EMISSIVES.push({ mat: face, day: 0.35, night: 0.9 });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(5, 20, 5), [face, face, steel, steel, face, face]); board.position.y = 14; board.castShadow = true; g.add(board);
+  for (const x of [-1.9, 1.9]) for (const z of [-1.9, 1.9]) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5, 0.5), steel); c.position.set(x, 2, z); g.add(c); }
+  // campers and vans of the fans fill the infield
+  const rnd = mulberry32(31), spots = [], o = new THREE.Object3D(), pal = [0xf4f6f8, 0xe8d9b5, 0x9cc7e8, 0xd9534f, 0x3f7d5b, 0xf2a516].map(c => new THREE.Color(c));
+  for (let row = 0; row < 4; row++) for (let k = 0; k < 26; k++) { const x = -46 + k * 9.4 + rnd() * 1.5, z = [-26, -17, 14, 23][row] + rnd() * 1.2; if (rnd() < 0.74 && Math.hypot(x - g.position.x, z - g.position.z) > 14) spots.push([x, z, (row % 2 ? Math.PI : 0) + (rnd() - 0.5) * 0.16, rnd() < 0.5 ? 1 : 0.72]); }
+  const body = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 2.7, 6), new THREE.MeshStandardMaterial({ roughness: 0.6 }), spots.length), cab = new THREE.InstancedMesh(new THREE.BoxGeometry(2.4, 1.7, 1.8), new THREE.MeshStandardMaterial({ color: 0x1b2438, roughness: 0.4 }), spots.length), snow = new THREE.InstancedMesh(new THREE.BoxGeometry(2.7, 0.3, 6.1), snowMat, spots.length);
+  spots.forEach(([x, z, yaw, s], n) => {
+    const y = terrainInfo(x, z).h, put = (m, up, fwd) => { o.position.set(x + Math.sin(yaw) * fwd * s, y + up * s, z + Math.cos(yaw) * fwd * s); o.rotation.set(0, yaw, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(n, o.matrix); };
+    put(body, 1.7, 0); put(cab, 1.1, 3.7); put(snow, 3.15, 0); body.setColorAt(n, pal[(rnd() * 6) | 0]);
+  });
+  for (const m of [body, cab, snow]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
+  scene.add(g); TRACK.tower = { cv, tex, shown: '' };
+}
+// the tower lists the cars in race order, so everybody sees who is about to be dropped
+function updateTower() {
+  const T = TRACK.tower; if (!T || MODE !== 'race' || STATE.frame % 20) return;
+  const order = raceOrder().filter(r => !r.gone), risk = koRisk(order), rows = order.map((r, i) => `${r.profile.num || 1} ${r.isPlayer ? 'ВИ' : r.profile.name}`), key = rows.join() + risk + player.lap;
+  if (T.shown === key) return; T.shown = key;
+  const c = T.cv.getContext('2d'), h = 56; c.fillStyle = '#0b1220'; c.fillRect(0, 0, 256, 1024);
+  c.textBaseline = 'middle'; c.fillStyle = '#ffc83d'; c.font = '900 52px "Roboto Condensed", sans-serif'; c.textAlign = 'center'; c.fillText(STATE.phase === 'menu' ? 'ОВАЛ' : `КОЛО ${Math.max(1, ...order.map(r => r.lap))}`, 128, 48);
+  c.textAlign = 'left'; c.font = '800 40px "Roboto Condensed", sans-serif';
+  order.forEach((r, i) => {
+    const y = 92 + i * h; if (i >= order.length - risk || r === player) { c.fillStyle = i >= order.length - risk ? '#b91c1c' : '#ff5c1f'; c.fillRect(0, y, 256, h - 3); }
+    c.fillStyle = r.profile.hex; c.fillRect(0, y, 12, h - 3); c.fillStyle = '#ffffff'; c.fillText(String(i + 1), 22, y + h / 2); c.fillText(rows[i].replace(/^\S+ /, ''), 74, y + h / 2, 176);
+  });
+  T.tex.needsUpdate = true;
 }
 
 // ---------- barrier blocks give way when a car hits them ----------
@@ -1038,7 +1104,7 @@ function buildTrackWorld() {
     if (TRACK.cut) buildCut();
     buildTrees();
     if (TRACK.season) buildSpringPlants();
-    buildGrandstand();
+    if (TRACK.grid) buildSpeedway(); else buildGrandstand(14);
     buildRampMeshes(RAMPS);
     if (TRACK.map) buildSurfaceSigns();
     buildSponsorBoards();

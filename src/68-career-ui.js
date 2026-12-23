@@ -8,7 +8,7 @@ const coins = (n) => `<span class="coin">${num(n)}</span>`;
 const starSvg = (on, cls) => `<svg class="star ${on ? 'on' : ''} ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.9 6.3 6.8.8-5 4.7 1.3 6.8L12 17.7l-6 3.4 1.3-6.8-5-4.7 6.8-.8z"/></svg>`;
 const starRow = (mask) => `<span class="stars" aria-label="Зірок: ${starCount(mask)} з 3">${[0, 1, 2].map(i => starSvg(mask >> i & 1)).join('')}</span>`;
 const swatch = (c, attrs, cls) => `<button class="sw ${cls || ''}" ${attrs} style="background:linear-gradient(135deg,${cssHex(c.p)} 55%,${cssHex(c.a)} 55%)"></button>`;
-const placeText = (e, round) => { const s = e.rounds[round || 0]; return s.mode === 'arena' ? `Арена, ${s.laps} хв` : `${TRACK_DEFS[s.track].name}, ${s.laps} ${s.laps < 5 ? 'кола' : 'кіл'}`; };
+const placeText = (e, round) => { const s = e.rounds[round || 0], many = e.field ? `, ${e.field + 1} авто` : ''; return s.mode === 'arena' ? `Арена, ${s.laps} хв` : s.mode === 'knockout' ? `Вибування, ${TRACK_DEFS[s.track].name}${many}` : `${TRACK_DEFS[s.track].name}, ${s.laps} ${s.laps < 5 ? 'кола' : 'кіл'}${many}`; };
 const TOD_NAMES = { day: 'день', sunset: 'захід', night: 'ніч' };
 
 const CUI = { tab: 'events', event: null, rival: null, car: null, resetArmed: false, league: null };
@@ -30,8 +30,8 @@ function openCareer() {
   SETTINGS.tab = 'career'; saveSettings(); syncMenu(); renderCareer(); refreshPlayerCar();
 }
 function closeCareer(mode) { // to quick races: bring back the player's own choice of map, time and rules
-  SETTINGS.tab = 'quick'; SETTINGS.mode = mode;
-  setMode(mode); applyTimeOfDay(SETTINGS.tod); refreshPlayerCar();
+  SETTINGS.tab = 'quick';
+  pickMode(mode); applyTimeOfDay(SETTINGS.tod); refreshPlayerCar();
   if (TRACK.id !== SETTINGS.track) setTrack(SETTINGS.track);
 }
 
@@ -103,7 +103,7 @@ function eventHtml(e, open) {
   const other = CAREER.cup && isCup(e) && !cup ? `<p class="mut">Розпочатий «${eventById[CAREER.cup.id].name}» буде скасовано.</p>` : '';
   return `<div class="ev-box"><div class="ev-art ${artOf(e, cup ? cup.round : 0)}"></div>${row}<div class="ev-more">${rounds}${table}${lock ? `<p class="mut">${lock}.</p>` : ''}${other}
     <ul class="goals">${goals}</ul><p class="prize">Приз за перемогу ${coins(eventPrize(e))}${mask ? '<span class="mut">, за повтор половина</span>' : ''}</p>
-    <ul class="grid5" aria-label="Суперники">${eventField(e).map(rivalLine).join('')}</ul></div></div>`;
+    ${e.field ? `<div class="crew" aria-label="Суперники: ${eventField(e).map(id => rivalById[id].name).join(', ')}">${eventField(e).map(id => faceHtml(id)).join('')}</div>` : `<ul class="grid5" aria-label="Суперники">${eventField(e).map(rivalLine).join('')}</ul>`}</div></div>`;
 }
 
 // ---------- garage ----------

@@ -90,10 +90,16 @@ const SHARED_MATS = {
   glass: new THREE.MeshPhysicalMaterial({ color: 0x0c1424, roughness: 0.05, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4 }),
   mud: new THREE.MeshStandardMaterial({ color: 0x0d0f14, roughness: 0.9 })
 };
-const TIRE_GEO = (() => { const g = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.3, 22, 1); g.rotateZ(Math.PI / 2); return g; })();
-const TIRE_SIDE_GEO = (() => { const g = new THREE.TorusGeometry(WHEEL_R - 0.05, 0.06, 6, 22); g.rotateY(Math.PI / 2); return g; })();
+// small parts of one material are joined, so that a field of sixteen cars stays cheap to draw
+const placed = (g, x, y, z, rx, ry, rz) => { if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); return g.translate(x, y, z); };
+const TRIM_GEO = mergeGeometries([placed(new THREE.BoxGeometry(1.98, 0.12, 2.0), 0, 0.3, 0), ...WHEEL_DEFS.map(w => placed(new THREE.BoxGeometry(0.16, 0.2, 0.95), Math.sign(w.x) * 0.95, 0.78, w.z, 0, 0, -Math.sign(w.x) * 0.35))]);
+const FLAP_GEO = mergeGeometries(WHEEL_DEFS.map(w => placed(new THREE.BoxGeometry(0.32, 0.36, 0.03), w.x, 0.36, w.z - 0.52)));
+const HEAD_GEO = mergeGeometries([-0.58, 0.58].map(x => placed(new THREE.BoxGeometry(0.42, 0.14, 0.06), x, 0.66, 2.13)));
+const TAIL_GEO = mergeGeometries([-0.58, 0.58].map(x => placed(new THREE.BoxGeometry(0.4, 0.13, 0.05), x, 0.76, -2.15)));
+const LAMPS_GEO = mergeGeometries([0, 1, 2, 3].map(k => placed(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 12), -0.45 + k * 0.3, 0, 0.08, Math.PI / 2)));
+const TIRE_GEO = mergeGeometries([placed(new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.3, 22, 1), 0, 0, 0, 0, 0, Math.PI / 2), ...[0.13, -0.13].map(x => placed(new THREE.TorusGeometry(WHEEL_R - 0.05, 0.06, 6, 22), x, 0, 0, 0, Math.PI / 2))]);
 const RIM_GEO = (() => { const g = new THREE.CylinderGeometry(0.235, 0.235, 0.31, 14); g.rotateZ(Math.PI / 2); return g; })();
-const SPOKE_GEO = new THREE.BoxGeometry(0.04, 0.42, 0.07);
+const [SPOKES_L, SPOKES_R] = [0.16, -0.16].map(x => mergeGeometries([0, 1, 2, 3, 4].map(k => placed(new THREE.BoxGeometry(0.04, 0.42, 0.07), x, 0, 0, k / 5 * Math.PI * 2))));
 const fresnelMat = (color) => new THREE.ShaderMaterial({
   uniforms: { color: { value: new THREE.Color(color) }, time: { value: 0 }, power: { value: 1.0 } },
   vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.0); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
@@ -122,19 +128,11 @@ function createCarModel(profile, number, clsScale) {
   const roof = new THREE.Mesh(BASE_ROOF_GEO, paint); roof.castShadow = true; chassis.add(roof);
   if (topMat) { const top = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.012, 1.2), topMat); top.position.set(0, 1.508, -0.48); chassis.add(top); }
   // wheel arch flares + sills
-  for (const wd of WHEEL_DEFS) {
-    const fl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.95), SHARED_MATS.plastic);
-    fl.position.set(Math.sign(wd.x) * 0.95, 0.78, wd.z); fl.rotation.z = -Math.sign(wd.x) * 0.35; chassis.add(fl);
-    const mf = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.03), SHARED_MATS.mud); mf.position.set(wd.x, 0.36, wd.z - 0.52); chassis.add(mf);
-  }
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.12, 2.0), SHARED_MATS.plastic); sill.position.set(0, 0.3, 0); chassis.add(sill);
+  chassis.add(new THREE.Mesh(TRIM_GEO, SHARED_MATS.plastic), new THREE.Mesh(FLAP_GEO, SHARED_MATS.mud));
   // lights
   const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 0.6 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1a1a, emissiveIntensity: 0.6 });
-  [-0.58, 0.58].forEach(x => {
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.06), headMat); h.position.set(x, 0.66, 2.13); chassis.add(h);
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.13, 0.05), tailMat); t.position.set(x, 0.76, -2.15); chassis.add(t);
-  });
+  chassis.add(new THREE.Mesh(HEAD_GEO, headMat), new THREE.Mesh(TAIL_GEO, tailMat));
   const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.25, 8), SHARED_MATS.chrome); exhaust.rotation.x = Math.PI / 2; exhaust.position.set(-0.55, 0.32, -2.18); chassis.add(exhaust);
 
   // ---- detachable parts ----
@@ -146,7 +144,7 @@ function createCarModel(profile, number, clsScale) {
   const pod = addPart('lightPod', new THREE.Group(), 'front'); pod.position.set(0, 0.95, 1.98);
   const podBar = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.2, 0.14), SHARED_MATS.dark); pod.add(podBar);
   const podLampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d0, emissiveIntensity: 0.4 });
-  for (let k = 0; k < 4; k++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 12), podLampMat); l.rotation.x = Math.PI / 2; l.position.set(-0.45 + k * 0.3, 0, 0.08); pod.add(l); }
+  pod.add(new THREE.Mesh(LAMPS_GEO, podLampMat));
   const doorGeo = new THREE.BoxGeometry(0.04, 0.48, 1.9);
   const dL = addPart('doorL', new THREE.Mesh(doorGeo, [liveryMat, liveryMat, paint, paint, paint, paint]), 'left'); dL.position.set(0.975, 0.62, -0.25);
   const dR = addPart('doorR', new THREE.Mesh(doorGeo, [liveryMat, liveryMat, paint, paint, paint, paint]), 'right'); dR.position.set(-0.975, 0.62, -0.25);
@@ -163,11 +161,7 @@ function createCarModel(profile, number, clsScale) {
   for (const wd of WHEEL_DEFS) {
     const pivot = new THREE.Group(); pivot.position.set(wd.x * s, WHEEL_R - COM_H, wd.z * s);
     const spin = new THREE.Group();
-    spin.add(new THREE.Mesh(TIRE_GEO, SHARED_MATS.tire));
-    const side1 = new THREE.Mesh(TIRE_SIDE_GEO, SHARED_MATS.tire); side1.position.x = 0.13; spin.add(side1);
-    const side2 = side1.clone(); side2.position.x = -0.13; spin.add(side2);
-    spin.add(new THREE.Mesh(RIM_GEO, SHARED_MATS.rim));
-    for (let k = 0; k < 5; k++) { const sp = new THREE.Mesh(SPOKE_GEO, SHARED_MATS.dark); sp.position.x = Math.sign(wd.x) * 0.16; sp.rotation.x = k / 5 * Math.PI * 2; spin.add(sp); }
+    spin.add(new THREE.Mesh(TIRE_GEO, SHARED_MATS.tire), new THREE.Mesh(RIM_GEO, SHARED_MATS.rim), new THREE.Mesh(wd.side > 0 ? SPOKES_L : SPOKES_R, SHARED_MATS.dark));
     spin.children[0].castShadow = true;
     pivot.add(spin); root.add(pivot);
     wheels[wd.key] = { pivot, spin, def: wd, attached: true };
@@ -188,12 +182,19 @@ function createCarModel(profile, number, clsScale) {
   const scorchMat = new THREE.MeshBasicMaterial({ map: scorchTex, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
   const scorchMesh = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 9), scorchMat); scorchMesh.rotation.x = -Math.PI / 2; scorchMesh.visible = false; scene.add(scorchMesh);
 
-  // headlight (spot) — created lazily for night
-  const spot = new THREE.SpotLight(0xfff3dd, 0, 75, 0.55, 0.55, 1.3);
-  spot.position.set(0, 0.7 - COM_H, 2.0); spot.target.position.set(0, -COM_H, 14);
-  root.add(spot); root.add(spot.target);
+  return { root, chassis, body, paint, accent, liveryMat, topMat, glass, roof, parts, wheels, headMat, tailMat, podLampMat, exhaustFlame, flameMat, armorAura, armorMat, ramGlow, ramMat, shadowMesh, shadowMat, scorchMesh, scale: s };
+}
 
-  return { root, chassis, body, paint, accent, liveryMat, topMat, glass, roof, parts, wheels, headMat, tailMat, podLampMat, exhaustFlame, flameMat, armorAura, armorMat, ramGlow, ramMat, shadowMesh, shadowMat, scorchMesh, spot, scale: s };
+// Headlight beams for the night: always six lights, whatever the field, since every light slows down every shader
+// and a new number of them recompiles all materials. The player and the five nearest cars get them
+const BEAMS = [0, 1, 2, 3, 4, 5].map(() => { const l = new THREE.SpotLight(0xfff3dd, 0, 75, 0.55, 0.55, 1.3); scene.add(l, l.target); return l; });
+function updateBeams() {
+  const night = currentTod.night, lit = night ? allRacers.filter(r => r.alive && !r.gone && (r.isPlayer || QL.carLights)) : [];
+  if (lit.length > BEAMS.length) { const c = focusCar().pos; lit.sort((a, b) => b.isPlayer - a.isPlayer || a.pos.distanceToSquared(c) - b.pos.distanceToSquared(c)); }
+  BEAMS.forEach((l, i) => {
+    const r = lit[i]; l.intensity = r ? (r.isPlayer ? 90 : 45) : 0; if (!r) return;
+    const m = r.model.root; l.position.set(0, 0.7 - COM_H, 2).applyQuaternion(m.quaternion).add(m.position); l.target.position.set(0, -COM_H, 14).applyQuaternion(m.quaternion).add(m.position);
+  });
 }
 
 // Dent the body: local point & inward direction in chassis space

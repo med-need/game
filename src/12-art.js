@@ -7,6 +7,7 @@ import sponsorsUrl from './img/sponsors.webp';
 import ringUrl from './img/ring.webp';
 import thawUrl from './img/thaw.webp';
 import springUrl from './img/spring.webp';
+import ovalUrl from './img/oval.webp';
 import arenaUrl from './img/arena.webp';
 import winUrl from './img/win.webp';
 import wreckUrl from './img/wreck.webp';
@@ -14,7 +15,7 @@ import wreckUrl from './img/wreck.webp';
 { // every picture lives in one CSS rule, so the markup stays small
   const css = document.createElement('style');
   css.textContent = `.face{background-image:url(${facesUrl})}.cup{background-image:url(${cupsUrl})}` +
-    Object.entries({ ring: ringUrl, thaw: thawUrl, spring: springUrl, arena: arenaUrl, win: winUrl, wreck: wreckUrl }).map(([k, u]) => `.art-${k}{background-image:url(${u})}`).join('');
+    Object.entries({ ring: ringUrl, thaw: thawUrl, spring: springUrl, oval: ovalUrl, arena: arenaUrl, win: winUrl, wreck: wreckUrl }).map(([k, u]) => `.art-${k}{background-image:url(${u})}`).join('');
   document.head.appendChild(css);
 }
 // 4x4 sheet of portraits; anyone who is not in the league (the player) wears the helmet

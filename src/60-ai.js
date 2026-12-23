@@ -31,7 +31,7 @@ function computeRacingLine() {
     const k = 2 * cross / Math.max(1e-6, la * lb * lc);
     RL.curv[i] = k;
     grip[i] = botGrip(roadSurface(i, off[i]));
-    RL.vmax[i] = Math.min(58, Math.sqrt(aLat * grip[i] / Math.max(k, 1e-4)));
+    RL.vmax[i] = Math.min(58, Math.sqrt((aLat * grip[i] + (TRACK.tilt ? TRACK.tilt[i] * GRAVITY * 0.9 : 0)) / Math.max(k, 1e-4))); // a banked turn holds the car
   }
   for (let pass = 0; pass < 2; pass++) for (let i = N - 1; i >= 0; i--) {
     const nx = RL.vmax[idxWrap(i + 1)];
@@ -138,7 +138,7 @@ class BotBrain {
     for (let L = -lim; L <= lim + 0.01; L += 0.8) {
       let c = (L - desired) * (L - desired) * 0.09 + (L - this.chosenLane) * (L - this.chosenLane) * 0.03;
       for (const o of allRacers) {
-        if (o === car || o === attackTarget || o.onCut) continue;
+        if (o === car || o === attackTarget || o.onCut || o.gone) continue;
         const ds = this.dsTo(o.trackIdx); if (ds < -2 || ds > 48) continue;
         const closing = v - (o.alive ? o.speed : 0);
         if (o.alive && closing < -1 && ds > 6) continue;
@@ -188,7 +188,7 @@ class BotBrain {
     // keep off the cars and wrecks ahead
     let off = 0, vt = Infinity;
     for (const o of allRacers) {
-      if (o === car || o.onCut !== car.onCut) continue;
+      if (o === car || o.gone || o.onCut !== car.onCut) continue;
       const ds = (o.pos.x - car.pos.x) * car._F.x + (o.pos.z - car.pos.z) * car._F.z, sd = (o.pos.x - car.pos.x) * c.rx + (o.pos.z - car.pos.z) * c.rz;
       if (ds < 1 || ds > 20 || Math.abs(sd) > 3.2) continue;
       if (!o.alive || o.speed < 4) { off = (c.lateral + sd) > 0 ? -2.6 : 2.6; vt = Math.min(vt, 9 + ds * 0.5); } else if (ds < 9) vt = Math.min(vt, o.speed + 1);

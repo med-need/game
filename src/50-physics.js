@@ -23,7 +23,7 @@ function groundNormal(x, z, hint, h0, out) {
   if (out.y < 0.55) out.set(0, 1, 0); // vertical wall faces (ramp sides) are handled as walls
   return out;
 }
-const _gn = new THREE.Vector3(), MUD_PAINT = new THREE.Color(0x5a3d22);
+const _basis = new THREE.Matrix4(), _gn = new THREE.Vector3(), MUD_PAINT = new THREE.Color(0x5a3d22);
 function maxSteerLock(car) { const v = Math.max(0, car.forwardSpeed); const arcade = !car.isPlayer || SETTINGS.assist === 'arcade'; return 0.6 / (1 + v * (arcade ? 0.085 : 0.07)) * car.cls.steer; }
 // Drift (player): handbrake + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
 const DRIFT = { minSpeed: 9, keepSpeed: 6.5, angle: 0.62, coastAngle: 0.42, rearGrip: 0.5, holdDecel: 2.2, brakeDecel: 6.5 };
@@ -40,7 +40,7 @@ function addContact(i, x, z, nx, nz, pen, mu) { const c = _contacts[i]; c.p.set(
 
 class Racer {
   constructor(id, isPlayer, profile, cls) {
-    this.id = id; this.isPlayer = isPlayer; this.profile = profile; this.cls = cls;
+    this.id = this.grid = id; this.slot = null; this.isPlayer = isPlayer; this.profile = profile; this.cls = cls;
     this.model = createCarModel(profile, profile.num || (id === 0 ? 1 : id + 6), cls.scale);
     scene.add(this.model.root);
     this.mass = cls.mass; this.invMass = 1 / this.mass;
@@ -65,7 +65,7 @@ class Racer {
   dispose() { // the league swaps cars all the time, so give the GPU memory back
     const m = this.model;
     for (const o of [m.root, m.shadowMesh, m.scorchMesh]) scene.remove(o);
-    m.body.geometry.dispose(); m.shadowMesh.geometry.dispose(); m.scorchMesh.geometry.dispose(); m.spot.dispose();
+    m.body.geometry.dispose(); m.shadowMesh.geometry.dispose(); m.scorchMesh.geometry.dispose();
     for (const t of [m.liveryMat, m.topMat]) if (t) t.map.dispose();
     for (const t of [m.paint, m.accent, m.liveryMat, m.topMat, m.headMat, m.tailMat, m.podLampMat, m.flameMat, m.armorMat, m.ramMat, m.shadowMat, m.scorchMesh.material]) if (t) t.dispose();
     if (this.tagEl) this.tagEl.remove();
@@ -73,14 +73,14 @@ class Racer {
 
   // ---------------- state reset ----------------
   reset() {
-    const slot = gridSlot(this.id);
+    const slot = this.slot || gridSlot(this.grid);
     const p = trackPoints[slot.idx], t = trackTangents[slot.idx], r = trackRights[slot.idx];
     if (MODE === 'arena') {
       const sp = arenaSpawn(this.id);
       this.pos.set(sp.x, arenaFloorH(sp.x, sp.z) + COM_H + 0.02, sp.z);
       this.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sp.yaw);
     } else {
-      this.pos.set(p.x + r.x * slot.lat, p.y + COM_H + 0.02, p.z + r.z * slot.lat);
+      this.pos.set(p.x + r.x * slot.lat, p.y + liftAt(slot.idx, slot.lat) + COM_H + 0.02, p.z + r.z * slot.lat);
       this.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(t.x, t.z));
     }
     this.vel.set(0, 0, 0); this.ang.set(0, 0, 0);
@@ -101,7 +101,7 @@ class Racer {
     this.ptsFinish = 0; this.ptsKO = 0; this.ptsChips = 0; this.ptsSurvival = 0; this.kos = 0; this.stormAcc = 0; this.surviveTime = 0;
     this.trackIdx = slot.idx; this.trackS = slot.idx; this.trackTx = t.x; this.trackTz = t.z; this.groundY = p.y; this.lateral = slot.lat; this.lap = 1; this.maxIdxThisLap = 0;
     if (MODE === 'arena') { this.trackIdx = 0; this.trackS = 0; this.lateral = 0; this.groundY = this.pos.y - COM_H; const f = _t1.set(0, 0, 1).applyQuaternion(this.quat); this.trackTx = f.x; this.trackTz = f.z; }
-    this.totalProgress = -slot.row * 0.02 - slot.col * 0.001 - (slot.idx > TRACK_SAMPLES / 2 ? 0 : 0);
+    this.totalProgress = slot.idx / TRACK_SAMPLES - 1; this.gone = this.dropped = false; this.wreckTime = 0;
     this.lapStart = 0; this.bestLap = 0; this.lastLap = 0;
     this.smokeTimer = 0; this.fxTimer = 0; this.airSlamCooldown = 0; this.scrapeTimer = 0;
     this.mass = this.cls.mass; this.invMass = 1 / this.mass;
@@ -111,7 +111,7 @@ class Racer {
     m.scorchMesh.visible = false; m.exhaustFlame.visible = false; m.armorAura.visible = false; m.ramGlow.visible = false;
     for (const k in m.parts) m.parts[k].visible = true;
     for (const k in m.wheels) { m.wheels[k].attached = true; m.wheels[k].pivot.visible = true; }
-    m.root.visible = true;
+    m.root.visible = m.shadowMesh.visible = true;
     resetDents(m);
     if (this.brain) this.brain.reset();
     this.render(1, 0);
@@ -218,6 +218,8 @@ class Racer {
 
   // ---------------- physics step ----------------
   step(dt, canDrive) {
+    if (this.gone) return;
+    if (!this.alive && clearsWrecks() && (this.wreckTime += dt) > 6) return this.vanish(); // on a fast track wrecks are towed away
     this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat);
     if (this.armorTimer > 0) this.armorTimer = Math.max(0, this.armorTimer - dt);
     if (this.ramTimer > 0) this.ramTimer = Math.max(0, this.ramTimer - dt);
@@ -702,27 +704,31 @@ class Racer {
     const d = idxDelta(this.maxIdxThisLap, this.trackIdx);
     if (d > 0 && d < 40 && this.trackIdx > this.maxIdxThisLap) this.maxIdxThisLap = this.trackIdx;
     if (prevIdx > TRACK_SAMPLES * 0.85 && this.trackIdx < TRACK_SAMPLES * 0.15 && this.maxIdxThisLap > TRACK_SAMPLES * 0.65) this.completeLap();
-    this.totalProgress = (this.lap - 1) + q.s / TRACK_SAMPLES;
+    // a car that has not reached the line yet (on the grid, or pushed back over it) is a lap behind its position
+    this.totalProgress = (this.lap - 1) + q.s / TRACK_SAMPLES - (this.maxIdxThisLap < TRACK_SAMPLES * 0.3 && q.s > TRACK_SAMPLES * 0.7 ? 1 : 0);
+    if (QUALI) qualiProgress(prevIdx);
     // wrong-way detection (player)
     const along = this.vel.x * q.tx + this.vel.z * q.tz;
     if (along < -4) this.wrongWayTimer += dt; else this.wrongWayTimer = Math.max(0, this.wrongWayTimer - dt * 2);
   }
   completeLap() {
+    if (QUALI) return finishQuali();
     const lapTime = STATE.elapsed - this.lapStart; this.lapStart = STATE.elapsed;
     this.lastLap = lapTime; if (!this.bestLap || lapTime < this.bestLap) { this.bestLap = lapTime; if (this.isPlayer && this.lap >= 1) showToast(`Коло ${fmtTime(lapTime)}`, 'good'); }
     this.lap++; this.maxIdxThisLap = 0;
-    if (this.lap <= SETTINGS.laps && !STATE.lapLeaderAwarded[this.lap]) {
+    if (this.lap <= raceLaps() && !STATE.lapLeaderAwarded[this.lap]) {
       STATE.lapLeaderAwarded[this.lap] = true; this.ptsFinish += PTS.lapLeader;
       addKillfeed(`${this.profile.name}: лідер кола (+${PTS.lapLeader})`, 'gold');
     }
-    if (this.lap > SETTINGS.laps && !this.finished) {
+    if (this.lap > raceLaps() && !this.finished) {
       this.finished = true; STATE.finishCounter++; this.finishRank = STATE.finishCounter; this.finishTime = STATE.elapsed;
-      const fp = FINISH_POINTS[Math.min(5, this.finishRank - 1)];
+      const fp = finishPoints(this.finishRank);
       this.ptsFinish += fp; this.ptsSurvival += PTS.survive;
       addKillfeed(`${this.profile.name}: фініш, ${this.finishRank}-е місце (+${fp + PTS.survive})`, 'gold');
       if (STATE.leaderFinishedTimer < 0) STATE.leaderFinishedTimer = 12.0;
       if (this.isPlayer) endRace(`Ви фінішували ${this.finishRank}-м і набрали ${this.totalPoints} очок!`);
     }
+    knockoutCheck();
   }
 
   // ---------------- damage ----------------
@@ -789,7 +795,7 @@ class Racer {
     m.paint.color.setHex(0x141416); m.paint.roughness = 0.97; m.paint.metalness = 0.05; m.paint.clearcoat = 0; m.paint.emissive.setHex(0x2a0802);
     m.accent.color.setHex(0x18181b); m.liveryMat.color.setHex(0x222222); m.liveryMat.roughness = 1; if (m.topMat) { m.topMat.color.setHex(0x222222); m.topMat.roughness = 1; }
     m.armorAura.visible = false; m.ramGlow.visible = false; m.exhaustFlame.visible = false;
-    m.headMat.emissiveIntensity = 0; m.tailMat.emissiveIntensity = 0; m.podLampMat.emissiveIntensity = 0; m.spot.intensity = 0;
+    m.headMat.emissiveIntensity = 0; m.tailMat.emissiveIntensity = 0; m.podLampMat.emissiveIntensity = 0;
     m.scorchMesh.visible = true; m.scorchMesh.rotation.z = -this.yaw;
     this.fireLightSlot = assignFireLight(this);
     this.detachPart('hood'); this.detachPart('frontBumper'); this.detachPart('spoiler'); this.detachPart('doorL');
@@ -809,27 +815,34 @@ class Racer {
       this.wreckedBy = attacker;
       if (attacker.isPlayer) rivalSays(this, 'out'); else if (this.isPlayer) rivalSays(attacker, 'ko');
     } else addKillfeed(`${this.profile.name}: авто знищено`, '');
-    if (this.isPlayer) { $('spectate-bar').style.display = 'flex'; showTouchControls(false); STATE.slowmo = 1.2; }
+    if (QUALI) return failQuali();
+    if (this.isPlayer) this.spectate('Авто знищено');
     const aliveList = allRacers.filter(r => r.alive);
-    if (MODE === 'arena' && STATE.phase === 'racing') { // placement by order of elimination
-      this.finishRank = aliveList.length + 1; this.ptsFinish += FINISH_POINTS[Math.min(5, aliveList.length)];
-    }
+    if ((MODE === 'arena' || isKnockout()) && STATE.phase === 'racing') this.placeOut(aliveList.length + 1);
     if (aliveList.length === 1) {
       const sv = aliveList[0]; sv.ptsSurvival += PTS.lastAlive;
       addKillfeed(`${sv.profile.name}: останній живий (+${PTS.lastAlive})`, 'gold');
       endRace(`На ходу лишається одне авто: ${sv.profile.name} (+${PTS.lastAlive} очок)`);
-    }
+    } else knockoutCheck();
+  }
+  placeOut(rank) { this.finishRank = rank; this.ptsFinish += finishPoints(rank); } // placement by order of elimination
+  spectate(why) { $('spectate-why').textContent = why; $('spectate-bar').style.display = 'flex'; showTouchControls(false); STATE.slowmo = 1.2; }
+  // out of the race and off the track in a cloud of snow
+  vanish() {
+    this.gone = true; this.vel.set(0, 0, 0); this.model.root.visible = this.model.shadowMesh.visible = this.model.scorchMesh.visible = false; if (this.tagEl) this.tagEl.style.display = 'none';
+    if (this.fireLightSlot && this.fireLightSlot.owner === this) { this.fireLightSlot.owner = null; this.fireLightSlot.light.intensity = 0; }
+    emitSnowRing(this.pos.x, this.pos.y - COM_H, this.pos.z, 1.6); spawnShockwave(this.pos.x, this.pos.y, this.pos.z, 0xcfe3f5, 7);
   }
 
   setLights(night) {
     const m = this.model;
     if (!this.alive) return;
     m.headMat.emissiveIntensity = night ? 5 : 0.6; m.podLampMat.emissiveIntensity = night ? 4 : 0.3;
-    m.spot.intensity = night && (this.isPlayer || QL.carLights) ? (this.isPlayer ? 90 : 45) : 0;
   }
 
   // ---------------- rendering (interpolated) ----------------
   render(alpha, dt) {
+    if (this.gone) return;
     const m = this.model;
     m.root.position.lerpVectors(this.prevPos, this.pos, alpha);
     m.root.quaternion.slerpQuaternions(this.prevQuat, this.quat, alpha);
@@ -851,7 +864,10 @@ class Racer {
     const gy = groundAt(m.root.position.x, m.root.position.z, this.trackIdx, _gW).h;
     const alt = Math.max(0, m.root.position.y - COM_H - gy);
     m.shadowMesh.position.set(m.root.position.x, gy + 0.05, m.root.position.z);
-    m.shadowMesh.rotation.z = -this.yaw;
+    if (TRACK.tilt && MODE === 'race') { // lies flat on a banked turn
+      groundNormal(m.root.position.x, m.root.position.z, this.trackIdx, gy, _gn); const F = this._F; _t1.crossVectors(F, _gn).normalize(); _t2.crossVectors(_gn, _t1);
+      m.shadowMesh.quaternion.setFromRotationMatrix(_basis.makeBasis(_t1, _t2, _gn));
+    } else m.shadowMesh.rotation.set(-Math.PI / 2, 0, -this.yaw);
     const sc = (1 + alt * 0.12) * s; m.shadowMesh.scale.set(sc, sc, 1);
     m.shadowMat.opacity = Math.max(0.1, 0.9 - alt * 0.25);
   }

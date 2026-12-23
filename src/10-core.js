@@ -1,5 +1,5 @@
 // =====================================================================
-//  ЗИМОВЕ РАЛІ 3D 3.2 — КАР'ЄРА, ПЕРЕГОНИ, АРЕНА
+//  ЗИМОВЕ РАЛІ 3D 3.3 — КАР'ЄРА, ПЕРЕГОНИ, ВИБУВАННЯ, АРЕНА
 //  Single-file build. Sources live in /src, assembled by tools/build.sh
 // =====================================================================
 import * as THREE from 'three';
@@ -8,6 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const $ = (id) => document.getElementById(id);
 function bootProgress(p, msg) {
@@ -29,7 +30,7 @@ const ROAD_WIDTH = 24.0;
 const HALF_ROAD = ROAD_WIDTH * 0.5;
 const BARRIER_LAT = HALF_ROAD + 3.4;      // plastic barrier line (hard wall)
 const GRAVITY = 18.0;
-const FINISH_POINTS = [500, 320, 200, 120, 60, 20];
+const FINISH_POINTS = [500, 320, 200, 120, 60, 20], finishPoints = (rank) => FINISH_POINTS[rank - 1] || 10;
 const PTS = { chip: 35, mega: 80, ko: 250, lapLeader: 50, survive: 150, lastAlive: 400, airSlam: 60, driftMax: 150 };
 
 const CAMERA_PRESETS = [
@@ -65,10 +66,10 @@ const DIFFICULTY = {
 
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
-  carClass: 1, color: 0, track: 'thaw', difficulty: 'normal', laps: 3, tod: 'day', assist: 'arcade',
+  carClass: 1, color: 0, track: 'thaw', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
   quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
-let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // 'race' | 'arena'
+let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // the world: 'race' | 'arena'. SETTINGS.mode adds the rules: 'knockout' is driven on the race tracks
 function saveSettings() { try { localStorage.setItem('zr3d2-settings', JSON.stringify(HELD ? { ...SETTINGS, ...HELD } : SETTINGS)); } catch (e) {} }
 
 const CONFIG = {
@@ -80,7 +81,7 @@ const CONFIG = {
 const autoGasOn = () => (SETTINGS.autoGas === null ? CONFIG.isTouch : SETTINGS.autoGas); // default: on for touch screens
 
 const STATE = {
-  phase: 'boot',            // boot | menu | countdown | racing | finished | paused
+  phase: 'boot',            // boot | menu | countdown | racing | finished | paused | grid (starting grid screen)
   prevPhase: 'menu',
   elapsed: 0, countdown: 0, orbitAngle: 0, shake: 0, accumulator: 0, frame: 0,
   leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0
