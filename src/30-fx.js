@@ -95,7 +95,8 @@ function emitSmoke(x, y, z, shade, scale) {
   fxAlpha.spawn(x + (Math.random() - 0.5) * 0.8, y + 0.8, z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.4 + 0.8, 2.6 + Math.random() * 1.6, (Math.random() - 0.5) * 1.4,
     g, g, g * 1.05, 1.6 + Math.random() * 1.2, -0.9, 0.9 * s, 2.2 * s, shade > 0.5 ? 0.45 : 0.7, 0.6);
 }
-function emitTurboFlame(x, y, z, fx, fz) {
+function emitTurboFlame(x, y, z, fx, fz, hot) {
+  if (hot) fxAdd.spawn(x, y, z, -fx * 13 + (Math.random() - 0.5) * 2, Math.random() * 0.8, -fz * 13 + (Math.random() - 0.5) * 2, 2.2, 0.6, 3.2, 0.2 + Math.random() * 0.12, 0, 0.7, -1.8, 1, 0); // supernitro: a second, violet plume
   fxAdd.spawn(x, y, z, -fx * 8 + (Math.random() - 0.5), (Math.random() - 0.5) * 0.6, -fz * 8 + (Math.random() - 0.5), 0.6, 1.4, 3.0, 0.12 + Math.random() * 0.06, 0, 0.45, -1.5, 1, 0);
 }
 function emitSnowRing(x, y, z, k, dust) { // dust: hard ground gives a thin grey puff instead of snow

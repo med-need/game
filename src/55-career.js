@@ -10,7 +10,7 @@ const UPGRADES = [
   { k: 't', name: 'Шини', gain: 'зчеплення на будь-якому покритті' },
   { k: 'b', name: 'Гальма', gain: 'коротший гальмівний шлях' },
   { k: 'a', name: 'Броня', gain: 'менше шкоди від ударів' },
-  { k: 'n', name: 'Турбо', gain: 'запас витрачається повільніше, набирається швидше' }
+  { k: 'n', name: 'Нітро', gain: 'сильніший поштовх, більший запас, швидше набирається' }
 ];
 const noUpgrades = () => ({ e: 0, t: 0, b: 0, a: 0, n: 0 });
 const upSum = (up) => UPGRADES.reduce((s, u) => s + (up[u.k] || 0), 0);
@@ -19,7 +19,7 @@ function tunedClass(base, up) {
   if (!up || !upSum(up)) return base;
   const grip = 1 + 0.022 * up.t;
   return { ...base, power: base.power * (1 + 0.045 * up.e), accel: base.accel * (1 + 0.04 * up.e), top: base.top * (1 + 0.014 * up.e),
-    grip: base.grip * grip, brake: 1 + 0.07 * up.b, armor: base.armor * (1 + 0.09 * up.a), turboUse: 1 - 0.07 * up.n, turboFill: 1 + 0.14 * up.n, pace: Math.sqrt(grip) };
+    grip: base.grip * grip, brake: 1 + 0.07 * up.b, armor: base.armor * (1 + 0.09 * up.a), turboUse: 1 - 0.07 * up.n, turboFill: 1 + 0.14 * up.n, nitro: 1 + 0.1 * up.n, pace: Math.sqrt(grip) };
 }
 
 // ---------- paint ----------
@@ -43,7 +43,7 @@ const ROSTER = [
     cut: true, agg: 0.95, skill: 0.90, rampBias: 0.3, chipBias: 0.2, grudge: 1.0, style: 'берсерк', bio: 'Спочатку б\'є, потім дивиться на трасу.',
     say: { hit: 'О, нарешті розмова!', ko: 'Бе-е-е! Наступний', out: 'Я тебе знайду', win: 'Впертість перемагає' } },
   { id: 'forsazh', name: 'Форсаж', full: 'Діма Лис', team: 'Повний бак', cls: 0, primary: 0xec4899, accent: 0x111827, hex: '#f472b6', livery: 'bolt', num: 99, rating: 985, up: 2, love: 'ene',
-    agg: 0.35, skill: 0.915, wild: 1, rampBias: 0.8, chipBias: 0.4, grudge: 0.3, style: 'лихач', bio: 'Турбо тисне завжди, навіть у повороті.',
+    agg: 0.35, skill: 0.915, wild: 1, rampBias: 0.8, chipBias: 0.4, grudge: 0.3, style: 'лихач', bio: 'Нітро тисне завжди, навіть у повороті.',
     say: { hit: 'Не чіпай, я розганяюсь!', ko: 'Не встиг загальмувати', out: 'Я майже злетів', win: 'Гальма для слабаків!' } },
   { id: 'halya', f: true, name: 'Баба Галя', full: 'Галина Коваль', team: 'Варення Рейсинг', cls: 2, primary: 0xbe123c, accent: 0xfef3c7, hex: '#fb7185', livery: 'check', num: 70, rating: 1020, up: 2, love: 'aab',
     cut: true, agg: 0.45, skill: 0.92, rampBias: 0.1, chipBias: 0.6, grudge: 0.8, style: 'блокувальник', bio: 'Дорогою не поступається нікому. На болоті збирає журавлину.',

@@ -49,6 +49,8 @@ const spite = (P) => clamp(-(P.feel || 0) / 80, -0.35, 1);
 // How much a driver likes to go sideways: 0 = never, 1 = every bend that allows it. A roster entry may set its own `drift`
 const DRIFT_TASTE = { 'лихач': 0.95, 'каскадер': 0.9, 'берсерк': 0.7, 'мисливець': 0.65, 'гонщик': 0.5, 'збирач': 0.45, 'блокувальник': 0.4, 'чистюля': 0.2 };
 const driftTaste = (P) => (P.drift !== undefined ? P.drift : DRIFT_TASTE[P.style] || 0.5) * (SETTINGS.difficulty === 'easy' ? 0.6 : 1);
+// drivers who love to slide also know the supernitro: they collect it with clean drifts and save it for a straight or a ram
+const knowsSuper = (P) => (P.drift !== undefined ? P.drift : DRIFT_TASTE[P.style] || 0.5) >= 0.6;
 const SLIDE = { from: 9.5 }; // sideways pull of a bend, m/s² per unit of grip, from which a slide is worth it
 // Keeps a slide going towards a point: `turn` = angle from the direction of travel to it, `dist` = metres to it, `fast` = quicker than wanted.
 // A slide turns the path at about 16 m/s² x grip, so the depth is set by how much of that the bend needs. Returns null once the car should straighten up.
@@ -68,7 +70,7 @@ class BotBrain {
     this.plannedLane = this.car.lateral || 0; this.chosenLane = this.plannedLane;
     this.thinkTimer = Math.random() * 0.2; this.stuckTimer = 0; this.reverseTimer = 0; this.grudge = {};
     this.wobblePhase = Math.random() * 10; this.mistakeTimer = 4 + Math.random() * 8; this.mistake = 0;
-    this.takeRamp = null; this.viaCut = false; this.cutLap = 0; this.bend = 0; this.slide = false;
+    this.takeRamp = null; this.viaCut = false; this.cutLap = 0; this.bend = 0; this.slide = false; this.rest = 0;
   }
   onHit(attacker, dmg) { this.grudge[attacker.id] = (this.grudge[attacker.id] || 0) + dmg * this.prof.grudge; }
   dsTo(idx) { return idxDelta(this.car.trackIdx, idx) * SAMPLE_LEN; }
@@ -272,6 +274,9 @@ class BotBrain {
       if (attackTarget && this.dsTo(attackTarget.trackIdx) < 20 && this.dsTo(attackTarget.trackIdx) > 2) turbo = true;
       if (this.takeRamp && this.dsTo(this.takeRamp.trackIdx) < 45 && v < 33) turbo = true;
     }
+    this.rest = Math.max(0, this.rest - dt);
+    if (car.superLeft > 0) { if (Math.abs(alpha) > 0.25 || v > vt + 1) this.rest = 0.9; turbo = this.rest <= 0; } // once lit, let it burn, off for a bend and on again after it
+    else if (car.superReady()) turbo = throttle > 0.9 && Math.abs(alpha) < 0.12 && ahead > v + 3 && v > 12; // a full supernitro waits for a straight
 
     // ---- stuck / wrong way recovery ----
     const along = F.x * car.trackTx + F.z * car.trackTz;
@@ -528,6 +533,8 @@ class ArenaBrain {
     const rearSlip = (car.wheelState[2].slip + car.wheelState[3].slip) * 0.5;
     if (rearSlip > 0.7 && throttle > 0 && !handbrake) throttle = 0.6;
     if (aim && car.turbo > 30 && Math.abs(alpha) < 0.14 && this.dist(aim.pos.x, aim.pos.z) < 34) turbo = true;
+    if (car.superLeft > 0) turbo = Math.abs(alpha) < 0.3 && brake === 0;
+    else if (car.superReady() && aim && throttle > 0.9 && Math.abs(alpha) < 0.12 && this.dist(aim.pos.x, aim.pos.z) < 45) turbo = true;
     if (launching && car.turbo > 15 && Math.abs(alpha) < 0.12 && v < 34) turbo = true;
 
     // stuck: back off with opposite lock

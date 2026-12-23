@@ -112,7 +112,7 @@ function knockoutCheck() {
 function dropOut(r, rank) {
   r.alive = false; r.dropped = true; r.turboActive = false; r.placeOut(rank);
   addKillfeed(`${r.profile.name}: вибуває, ${rank}-е місце`, 'bonus');
-  if (r.isPlayer) { r.spectate(`Ви вибули, ${rank}-е місце`); audio.playCrash(0.5); }
+  if (r.isPlayer) { r.spectate(`Ви вибули, ${rank}-е місце`, 'Ви вибули', `${rank}-е місце`, 3.5); audio.playCrash(0.5); }
   r.vanish();
 }
 

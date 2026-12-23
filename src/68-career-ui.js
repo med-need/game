@@ -219,8 +219,8 @@ function showCareerResult(out) {
     ${out.unlocked ? `<p class="r-new">Відкрито: ${out.unlocked}</p>` : ''}
     ${out.lines.slice(0, 2).map(t => `<p>${t}</p>`).join('')}
     ${out.quote ? `<p class="r-say">${faceHtml(out.quote[2])}<span><b>${out.quote[0]}</b>«${out.quote[1]}»</span></p>` : ''}`;
-  $('finish-title').textContent = out.cupPlace !== undefined ? (out.cupPlace === 0 ? 'Кубок ваш!' : `${e.name}: ${out.cupPlace + 1}-е місце`) : out.place === 0 ? 'Перемога!' : `${out.place + 1}-е місце`;
-  $('finish-reason').textContent = out.cupPlace !== undefined ? `Останній заїзд: ${out.place + 1}-е місце.` : isCup(e) ? `${e.name}, заїзд ${out.round + 1} з ${e.rounds.length}` : e.name;
+  if (out.cupPlace !== undefined) $('finish-title').textContent = out.cupPlace === 0 ? 'Кубок ваш!' : `${e.name}: ${out.cupPlace + 1}-е місце`; // otherwise the place on the road stays in the title
+  $('finish-reason').textContent = out.cupPlace !== undefined ? `Останній заїзд: ${out.place + 1}-е місце за очками.` : isCup(e) ? `${e.name}, заїзд ${out.round + 1} з ${e.rounds.length}` : e.name;
   if (out.cupPlace === 0) finishArt('win', e.lg); else if (out.cupPlace) finishArt('');
   $('btn-rematch').textContent = out.cupLeft ? 'Наступний заїзд' : 'Далі';
   $('btn-finish-menu').textContent = out.cupLeft ? 'У гараж' : isCup(e) ? '' : 'Ще раз';
