@@ -40,6 +40,7 @@ function arenaFloorH(x, z) {
 const _edge = { d: 0, nx: 0, nz: 0 };
 function arenaEdge(x, z) {
   const dx = x - ARENA.cx, dz = z - ARENA.cz, e = _edge;
+  if (ARENA.city) { const a = Math.abs(dx), b = Math.abs(dz); e.d = Math.max(a, b) - ARENA.wallR; e.nx = a > b ? -Math.sign(dx) : 0; e.nz = a > b ? 0 : -Math.sign(dz); return e; }
   if (!ARENA.octagon) { const r = Math.hypot(dx, dz) || 1; e.d = r - ARENA.wallR; e.nx = -dx / r; e.nz = -dz / r; return e; }
   const a = Math.abs(dx), b = Math.abs(dz), c = (a + b) * Math.SQRT1_2, sx = Math.sign(dx) || 1, sz = Math.sign(dz) || 1, m = Math.max(a, b, c);
   e.d = m - ARENA.wallR; if (m === c) { e.nx = -sx * Math.SQRT1_2; e.nz = -sz * Math.SQRT1_2; } else if (m === a) { e.nx = -sx; e.nz = 0; } else { e.nx = 0; e.nz = -sz; }
@@ -48,6 +49,7 @@ function arenaEdge(x, z) {
 function arenaGround(x, z, o, y) {
   if (window.__zrFlat) { o.h = 0; o.surf = window.__zrFlat - 1; o.rampIdx = -1; o.lateral = 0; o.s = 0; o.idx = 0; return o; } // physics test bench
   if (ARENA.deck) return ironGround(x, z, o, y);
+  if (ARENA.city) return cityGround(x, z, o);
   const dx = x - ARENA.cx, dz = z - ARENA.cz, r = Math.hypot(dx, dz);
   let h = arenaFloorH(x, z);
   o.surf = 0; o.rampIdx = -1; o.lateral = 0; o.s = 0; o.idx = 0;
@@ -64,6 +66,7 @@ function arenaGround(x, z, o, y) {
 }
 function activeRamps() { return MODE === 'arena' ? ARENA.ramps : RAMPS; }
 function arenaSpawn(id) {
+  if (ARENA.spawns) { const s = ARENA.spawns[id % ARENA.spawns.length]; return { x: ARENA.cx + s[0], z: ARENA.cz + s[1], yaw: s[2] * deg }; }
   const a = (90 + id * 60) * deg, R = ARENA.spawnR || 37;
   const x = ARENA.cx + Math.cos(a) * R, z = ARENA.cz + Math.sin(a) * R;
   return { x, z, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)) };
@@ -93,9 +96,10 @@ let stormWall = null, stormMat = null, stormFloor = null, stormFloorMat = null;
 function useArena(id) {
   const A = ARENA = ARENAS[id] || ARENAS.snow;
   if (!stormWall) captureInto(arenaGroup, buildStorm);
-  if (!A.built) { A.built = true; captureInto(A.group, A.deck ? buildIronArena : buildArena); arenaGroup.add(A.group); setNightProps(currentTod.night); }
+  if (A.city) cityPrepare();
+  if (!A.built) { A.built = true; captureInto(A.group, A.city ? buildCity : A.deck ? buildIronArena : buildArena); arenaGroup.add(A.group); setNightProps(currentTod.night); }
   stormMat.uniforms.colA.value.setHex(A.zone.a, THREE.LinearSRGBColorSpace); stormMat.uniforms.colB.value.setHex(A.zone.b, THREE.LinearSRGBColorSpace);
-  Object.assign(stormFloorMat.uniforms.bowl.value, { x: A.flatR, y: A.wallR, z: A.rimH, w: A.octagon ? 1 : 0 });
+  Object.assign(stormFloorMat.uniforms.bowl.value, { x: A.flatR, y: A.wallR, z: A.rimH, w: A.octagon ? 1 : A.city ? 2 : 0 });
 }
 
 function createArenaFloorTexture() {
@@ -332,7 +336,7 @@ function buildStorm() {
       fragmentShader: `uniform float time,power,radius,night; uniform vec3 colA,colB; uniform vec4 bowl; varying vec2 vW;
         float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-        void main(){ vec2 d=vW-vec2(${C.cx.toFixed(1)},${C.cz.toFixed(1)}); float rr=length(d); vec2 q=abs(d); if((bowl.w>0.5 ? max(max(q.x,q.y),(q.x+q.y)*0.70711) : rr)>bowl.y+(bowl.w>0.5?-0.1:0.6)) discard;
+        void main(){ vec2 d=vW-vec2(${C.cx.toFixed(1)},${C.cz.toFixed(1)}); float rr=length(d); vec2 q=abs(d); if((bowl.w>1.5 ? max(q.x,q.y) : bowl.w>0.5 ? max(max(q.x,q.y),(q.x+q.y)*0.70711) : rr)>bowl.y+(bowl.w>0.5?-0.1:0.6)) discard;
           float a=atan(d.y,d.x); vec2 p=vec2(a*9.0+time*0.8, rr*0.25-time*0.6);
           float s=n(p)*0.55+n(p*2.7-time*0.4)*0.45;
           float edge=smoothstep(0.0,1.2,rr-radius)*(1.0-smoothstep(1.2,2.4,rr-radius));

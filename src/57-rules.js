@@ -133,6 +133,7 @@ function updateRulesHUD(order) {
 function rulesBoard(order) {
   const row = (r, i, v, cls) => `<div class="lb ${r.isPlayer ? 'me' : ''} ${cls || ''}"><span>${i + 1}. ${esc(r.profile.name)}</span><span>${v}</span></div>`;
   if (QUALI) return allRacers.filter(r => !r.isPlayer).sort((a, b) => GRID.runs[a.id].t - GRID.runs[b.id].t).slice(0, 8).map((r, i) => row(r, i, fmtLap(GRID.runs[r.id].t))).join('');
+  if (isDoom()) return doomBoard();
   if (!isKnockout()) return null;
   const alive = order.filter(r => r.alive), risk = koRisk(order);
   return alive.map((r, i) => row(r, i, r.kos ? `KO ${r.kos}` : '', i >= alive.length - risk ? 'risk' : '')).join('');

@@ -1,5 +1,5 @@
 // =====================================================================
-//  ЗИМОВЕ РАЛІ 3D 3.5 — КАР'ЄРА, ПЕРЕГОНИ, ВИБУВАННЯ, АРЕНА, ГРА З ДРУЗЯМИ
+//  ЗИМОВЕ РАЛІ 3D 3.6 — КАР'ЄРА, ПЕРЕГОНИ, ВИБУВАННЯ, АРЕНА, ГРА З ДРУЗЯМИ
 //  Single-file build. Sources live in /src, assembled by tools/build.sh
 // =====================================================================
 import * as THREE from 'three';
@@ -66,7 +66,7 @@ const DIFFICULTY = {
 
 // -------------------- SETTINGS (persisted) --------------------
 const SETTINGS = Object.assign({
-  carClass: 1, color: 0, track: 'thaw', arena: 'iron', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
+  carClass: 1, color: 0, track: 'thaw', arena: 'iron', arenaRule: 'battle', difficulty: 'normal', laps: 3, cars: 12, tod: 'day', assist: 'arcade',
   quality: 'auto', camera: 0, sound: true, mode: 'race', tab: 'career', steering: 'buttons', autoGas: null
 }, (() => { try { return JSON.parse(localStorage.getItem('zr3d2-settings') || '{}'); } catch (e) { return {}; } })());
 let MODE = SETTINGS.mode === 'arena' ? 'arena' : 'race'; // the world: 'race' | 'arena'. SETTINGS.mode adds the rules: 'knockout' is driven on the race tracks

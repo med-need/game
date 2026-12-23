@@ -25,7 +25,7 @@ function groundNormal(x, z, hint, h0, out, y) {
 }
 const _basis = new THREE.Matrix4(), _gn = new THREE.Vector3(), MUD_PAINT = new THREE.Color(0x5a3d22);
 function maxSteerLock(car) { const v = Math.max(0, car.forwardSpeed); const arcade = !car.isPlayer || SETTINGS.assist === 'arcade'; return 0.6 / (1 + v * (arcade ? 0.085 : 0.07)) * car.cls.steer; }
-// Drift (player): handbrake + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
+// Drift: handbrake + steering at speed breaks the rear loose, the car then holds a slide angle set by the steering
 const DRIFT = { minSpeed: 9, keepSpeed: 6.5, angle: 0.62, coastAngle: 0.42, rearGrip: 0.5, holdDecel: 2.2, brakeDecel: 6.5 };
 // relax: metres a tyre rolls before the side force builds up; wheelMass: spinning mass of one wheel as a share of the car;
 // tcs: slip (1 = best grip) that traction control allows normally, in a drift and in "pro"
@@ -163,10 +163,11 @@ class Racer {
       } else if (this.brain) {
         const c = this.brain.drive(dt);
         throttle = c.throttle; brake = c.brake; steerIn = c.steer; handbrake = c.handbrake; wantTurbo = c.turbo;
+        if (c.slide) { this.updateDrift(handbrake, steerIn); if (this.drifting) handbrake = false; } else this.drifting = false; // the same drift model as the player's
       }
     } else if (!this.alive) { brake = 1; handbrake = true; }
     else { handbrake = true; }
-    if (!this.isPlayer || !canDrive || !this.alive || this.finished) this.drifting = false;
+    if (!canDrive || !this.alive || this.isPlayer && this.finished) this.drifting = false;
     this.driftK = clamp(this.driftK + (this.drifting ? 7 : -3.5) * dt, 0, 1);
     this.throttle = throttle; this.brake = brake; this.handbrake = handbrake;
     // steering: speed-sensitive lock + counter-steer assist
@@ -458,7 +459,7 @@ class Racer {
 
   onLand() {
     const k = clamp(this.airTime / 1.2, 0.3, 1);
-    const hard = this.surface === ASPHALT || this.surface === STEEL;
+    const hard = isHard(this.surface) || this.surface === LAWN;
     emitSnowRing(this.pos.x, this.pos.y - COM_H, this.pos.z, k, hard);
     if (hard && k > 0.5) emitSparks(this.pos.x, this.pos.y - COM_H + 0.1, this.pos.z, Math.round(k * 12), 9);
     if (this.isPlayer) {
@@ -478,6 +479,7 @@ class Racer {
         const px = x + S.x * a * this.halfW + F.x * b * this.halfL, pz = z + S.z * a * this.halfW + F.z * b * this.halfL, e = arenaEdge(px, pz);
         if (e.d > 0) n = addContact(n, px, pz, e.nx, e.nz, e.d, WALL.arenaMu);
       } else if (ARENA.deck) n = this.deckContacts(reach);
+      if (ARENA.city) n = cityContacts(this, n);
     } else {
       const C = TRACK.cut, c = C && inCutBox(C, x, z) ? queryCut(C, x, z, _cqB) : null, nearCut = c && c.dist < C.wall + 4;
       const m = nearCut && c.deep ? null : queryMain(x, z, this.trackIdx, _tqB), byMain = m && m.dist + reach > BARRIER_LAT, byCut = nearCut && (!m || m.dist > HALF_ROAD - 3);
@@ -562,7 +564,7 @@ class Racer {
       if (this.isPlayer && this.alive) { audio.playScrape(0.4 + k * 0.6); STATE.shake = Math.max(STATE.shake, 0.05 + k * 0.07); }
     }
   }
-  get edgeSurface() { return MODE === 'arena' && ARENA.deck ? STEEL : MODE !== 'arena' && TRACK.season && TRACK.season(this.pos.x, this.pos.z) > 0.5 ? GRASS : SNOW; }
+  get edgeSurface() { return MODE === 'arena' && ARENA.city ? PAVING : MODE === 'arena' && ARENA.deck ? STEEL : MODE !== 'arena' && TRACK.season && TRACK.season(this.pos.x, this.pos.z) > 0.5 ? GRASS : SNOW; }
   wallImpact(c, v) {
     const p = _wp.copy(c.p), k = Math.min(1, v / 24), hard = MODE === 'arena' ? ARENA.hard : 1;
     emitSparks(p.x, p.y + 0.2, p.z, Math.round((2 + v * 0.8) * (hard > 1 ? 1.8 : 1)), 8);
@@ -629,6 +631,11 @@ class Racer {
   }
   recover(flipped) {
     if (MODE === 'arena') {
+      if (ARENA.city) { // the nearest open spot, facing the longest free way
+        const k = navFree(this.pos.x, this.pos.z, 3.2), x = navX(k), z = navZ(k); let yaw = 0, far = 0;
+        for (let i = 0; i < 16; i++) { const a = this.yaw + (i & 1 ? 1 : -1) * (i + 1 >> 1) * Math.PI / 8; let d = 4; while (d < 40 && navLine(x, z, x + Math.sin(a) * d, z + Math.cos(a) * d, CAR_GAP)) d += 6; if (d > far + 7) { far = d; yaw = a; } }
+        return this.putDown(x, COM_H + 0.6, z, yaw, flipped);
+      }
       let dx = this.pos.x - ARENA.cx, dz = this.pos.z - ARENA.cz, r = Math.hypot(dx, dz) || 1;
       const up = onUpperFloor(this.pos.y) && overDeck(this.pos.x, this.pos.z), rr = Math.min(r, ARENA.flatR - 4, (STATE.stormR || ARENA.wallR) - 4), a0 = Math.atan2(dz, dx);
       let x = ARENA.cx + dx / r * rr, z = ARENA.cz + dz / r * rr;
@@ -637,14 +644,7 @@ class Racer {
         const a = a0 + (k & 1 ? 1 : -1) * (k + 1 >> 1) * 0.13, qx = ARENA.cx + Math.cos(a) * q, qz = ARENA.cz + Math.sin(a) * q;
         if (q > 2 && arenaClear(qx, qz, 2.6, up)) { x = qx; z = qz; break search; }
       }
-      this.pos.set(x, (up ? ARENA.deck.h : arenaFloorH(x, z)) + COM_H + 0.6, z);
-      this.quat.setFromAxisAngle(_t1.set(0, 1, 0), Math.atan2(ARENA.cx - x, ARENA.cz - z));
-      this.vel.set(0, 0, 0); this.ang.set(0, 0, 0);
-      this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat); this.upsideTimer = 0; this.stuckTimer = 0;
-      this.updateBasis();
-      if (flipped) this.applyDamage('front', 4, this.lastHitBy && STATE.elapsed - this.lastHitTime < 4 ? this.lastHitBy : null, null, true);
-      if (this.isPlayer) showToast('Авто знову на колесах', '');
-      return;
+      return this.putDown(x, (up ? ARENA.deck.h : arenaFloorH(x, z)) + COM_H + 0.6, z, Math.atan2(ARENA.cx - x, ARENA.cz - z), flipped);
     }
     const q = queryTrack(this.pos.x, this.pos.z, this.trackIdx, _tqC);
     const hw = q.cut ? TRACK.cut.half - 1.6 : HALF_ROAD - 3, lat = clamp(q.lateral, -hw, hw) * (flipped ? 1 : 0.4);
@@ -657,6 +657,14 @@ class Racer {
     this.updateBasis();
     if (flipped) this.applyDamage('front', 4, this.lastHitBy && STATE.elapsed - this.lastHitTime < 4 ? this.lastHitBy : null, null, true);
     if (this.isPlayer) showToast('Авто повернуто на трасу', '');
+  }
+
+  putDown(x, y, z, yaw, flipped) { // back on the wheels, on an arena
+    this.pos.set(x, y, z); this.quat.setFromAxisAngle(_t1.set(0, 1, 0), yaw); this.vel.set(0, 0, 0); this.ang.set(0, 0, 0);
+    this.prevPos.copy(this.pos); this.prevQuat.copy(this.quat); this.upsideTimer = 0; this.stuckTimer = 0;
+    this.updateBasis();
+    if (flipped) this.applyDamage('front', 4, this.lastHitBy && STATE.elapsed - this.lastHitTime < 4 ? this.lastHitBy : null, null, true);
+    if (this.isPlayer) showToast('Авто знову на колесах', '');
   }
 
   // ---------------- per-step effects ----------------
@@ -673,7 +681,7 @@ class Racer {
         let a = clamp(0.07 + w.slip * 0.45 + slide * 0.35, 0, 0.85) * (w.surf === ICE ? 0.6 : 1), tint = surf.mark;
         if (w.surf === MUD) a = clamp(a + 0.4, 0, 0.9);
         else if (w.dirt > 0.08) { tint = SURF[MUD].mark; a = clamp(a + w.dirt * 0.6, 0, 0.85); } // muddy tyres paint the clean road
-        else if (w.surf === ASPHALT || w.surf === STEEL) a = clamp((w.slip - 0.25) * 1.1 + slide * 0.35, 0, 0.8);
+        else if (isHard(w.surf)) a = clamp((w.slip - 0.25) * 1.1 + slide * 0.35, 0, 0.8);
         if (!tint || a < 0.03) w.lastMark = null;
         else if (!w.lastMark) w.lastMark = [w.cx, w.cy, w.cz];
         else {
@@ -691,7 +699,7 @@ class Racer {
       }
     }
     // the body gets dirty in mud and washes off in water and snow
-    const wash = this.surface === MUD ? 0.16 : this.surface === WATER ? -0.5 : this.surface === ASPHALT || this.surface === STEEL || this.surface === GRAVEL ? 0 : -0.035;
+    const wash = this.surface === MUD ? 0.16 : this.surface === WATER ? -0.5 : isHard(this.surface) || this.surface === GRAVEL || this.surface === LAWN ? 0 : -0.035;
     this.mud = clamp(this.mud + wash * Math.min(1, this.speed / 12) * dt, 0, 1);
     if (Math.abs(this.mud - this.paintMud) > 0.03) { this.paintMud = this.mud; this.model.paint.color.setHex(this.profile.primary).lerp(MUD_PAINT, this.mud * 0.72); }
     if (this.fxTimer > 0.03) {
@@ -800,6 +808,7 @@ class Racer {
     if (!this.alive || !Number.isFinite(rawAmount) || rawAmount <= 0.1) return 0;
     let dmg = rawAmount / this.cls.armor;
     if (this.isPlayer && attacker && !attacker.isPlayer && !attacker.human) dmg *= DIFFICULTY[SETTINGS.difficulty].dmgToPlayer;
+    if (isDoom()) dmg = doomDamage(this, attacker, dmg);
     if (this.armorTimer > 0) {
       dmg *= 0.25;
       if (this.isPlayer && rawAmount > 4) { triggerHitFlash(true); spawnDamagePopup(this.pos.x, this.pos.y + 2.2, this.pos.z, 'Броня', '#38bdf8'); }
@@ -857,10 +866,11 @@ class Racer {
     audio.playExplosion(this.isPlayer ? 0 : Math.max(0, distCam - 40));
     if (this.isPlayer || distCam < 80) STATE.shake = Math.max(STATE.shake, 1.3);
     if (!attacker && this.lastHitBy && STATE.elapsed - this.lastHitTime < 4) attacker = this.lastHitBy;
+    if (isDoom() && !this.isPlayer && player.alive && (this.tookFrom[player.id] || 0) > 20) attacker = player; // the player's work, whoever gave the last push
     spawnDamagePopup(this.pos.x, this.pos.y + 2.8, this.pos.z, 'Знищено', '#ef4444');
     if (attacker && attacker.alive && attacker !== this) {
       if (!attacker.remote) { attacker.ptsKO += PTS.ko; attacker.kos++; } // otherwise its own browser counts it
-      if (!attacker.remote) attacker.hp = Math.min(100, attacker.hp + 20); if (!attacker.remote) attacker.turbo = Math.min(100, attacker.turbo + 50);
+      if (!attacker.remote) attacker.hp = Math.min(100, attacker.hp + (isDoom() ? 35 : 20)); if (!attacker.remote) attacker.turbo = Math.min(100, attacker.turbo + 50);
       if (attacker.isPlayer) { showToast(`KO! +${PTS.ko} очок`, 'gold'); STATE.slowmo = 0.9; }
       addKillfeed(`${attacker.profile.name} вибиває з гонки: ${this.profile.name} (+${PTS.ko})`, '');
       this.wreckedBy = attacker;
@@ -872,6 +882,8 @@ class Racer {
     if (NET.race) return netLastOne();
     const aliveList = allRacers.filter(r => r.alive);
     if ((MODE === 'arena' || isKnockout()) && STATE.phase === 'racing') this.placeOut(aliveList.length + 1);
+    if (isDoom() && this.isPlayer) return endRace(doomResult());
+    if (isDoom() && aliveList.length === 1 && player.alive) { player.ptsSurvival += PTS.lastAlive; return endRace(doomResult()); }
     if (aliveList.length === 1) {
       const sv = aliveList[0]; sv.ptsSurvival += PTS.lastAlive;
       addKillfeed(`${sv.profile.name}: останній живий (+${PTS.lastAlive})`, 'gold');
