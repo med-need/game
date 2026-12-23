@@ -499,15 +499,21 @@ function rampLocal(r, x, z) { // returns [lx (side), lz (forward)]
   const dx = x - r.x, dz = z - r.z;
   return [dx * r.cos - dz * r.sin, dx * r.sin + dz * r.cos];
 }
-function rampProfile(r, lz) { return clamp((lz + r.len * 0.5) / r.len, 0, 1) * r.h; }
+function rampProfile(r, lz) {
+  const t = clamp((lz + r.len * 0.5) / r.len, 0, 1);
+  if (r.kind === 'kick') return Math.pow(t, 1.4) * r.h;              // curved: the lip is steeper than the foot
+  if (r.kind === 'table') return Math.min(1, t / 0.36, (1 - t) / 0.36) * r.h; // up, flat, down: open from both ends
+  return t * r.h;
+}
 
 // ---------- Ground query used by physics ----------
 const _g = { h: 0, surf: 0, rampIdx: -1, lateral: 0, s: 0, idx: 0 };
 const _tqG = { ...(_tq) };
-function groundAt(x, z, hint, out) {
+// y: height of whoever asks, needed where one floor lies above another
+function groundAt(x, z, hint, out, y) {
   const o = out || _g;
   o.edge = 0.46; // how deep into the bank: 0 at the road, 1 at the barrier
-  if (MODE === 'arena') return arenaGround(x, z, o);
+  if (MODE === 'arena') return arenaGround(x, z, o, y);
   const q = queryTrack(x, z, hint, _tqG);
   let h = q.y; const a = q.dist - HALF_ROAD;
   o.surf = 0; o.rampIdx = -1; o.lateral = q.lateral; o.s = q.s; o.idx = q.idx;
@@ -902,23 +908,23 @@ function animateCrowd(t) {
   }
 }
 
-function buildRampMeshes(list, baseFn) {
-  const deckTex = canvasTex(256, 512, (ctx, w, h) => {
+function buildRampMeshes(list, baseFn, wayMat) { // wayMat: sides of the drives to an upper floor, which also get orange markings
+  const deckTexture = (mark) => canvasTex(256, 512, (ctx, w, h) => {
     ctx.fillStyle = '#3a4459'; ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 32) { ctx.fillStyle = y % 64 ? '#424d63' : '#363f53'; ctx.fillRect(0, y, w, 30); }
-    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 14; ctx.lineCap = 'round';
+    ctx.strokeStyle = mark; ctx.lineWidth = 14; ctx.lineCap = 'round';
     for (let k = 0; k < 3; k++) { const y = 120 + k * 120; ctx.beginPath(); ctx.moveTo(50, y + 50); ctx.lineTo(w / 2, y); ctx.lineTo(w - 50, y + 50); ctx.stroke(); }
-    ctx.fillStyle = '#facc15'; ctx.fillRect(0, 0, 14, h); ctx.fillRect(w - 14, 0, 14, h);
+    ctx.fillStyle = mark; ctx.fillRect(0, 0, 14, h); ctx.fillRect(w - 14, 0, 14, h);
   });
   const hazard = canvasTex(256, 64, (ctx, w, h) => {
     ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#facc15';
     for (let x = -64; x < w + 64; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 16, 0); ctx.lineTo(x + 16 + h, h); ctx.lineTo(x + h, h); ctx.fill(); }
   });
   hazard.wrapS = THREE.RepeatWrapping;
-  const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.55, metalness: 0.45, side: THREE.DoubleSide });
+  const deckMaterial = (mark) => new THREE.MeshStandardMaterial({ map: deckTexture(mark), roughness: 0.55, metalness: 0.45, side: THREE.DoubleSide }), deckMat = deckMaterial('#facc15'), wayDeck = wayMat && deckMaterial('#ff6b2c');
   const sideMat = new THREE.MeshStandardMaterial({ map: hazard, roughness: 0.5, metalness: 0.2, side: THREE.DoubleSide });
   list.forEach(r => {
-    const NZ = 10, hw = r.wid / 2;
+    const NZ = r.kind ? 25 : 10, top = rampProfile(r, r.len / 2), hw = r.wid / 2;
     const toWorld = (lx, lz) => [r.x + lx * r.cos + lz * r.sin, r.z - lx * r.sin + lz * r.cos];
     const baseY = baseFn || ((x, z) => queryTrack(x, z, r.trackIdx, _tqT).y);
     // deck
@@ -929,7 +935,7 @@ function buildRampMeshes(list, baseFn) {
       if (k < NZ) { const a = k * 2; di.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     }
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3)); dg.setAttribute('uv', new THREE.Float32BufferAttribute(du, 2)); dg.setIndex(di); dg.computeVertexNormals();
-    const deck = new THREE.Mesh(dg, deckMat); deck.castShadow = true; deck.receiveShadow = true; scene.add(deck);
+    const deck = new THREE.Mesh(dg, wayDeck && r.way ? wayDeck : deckMat); deck.castShadow = true; deck.receiveShadow = true; scene.add(deck);
     // side walls + back wall
     const sp = [], su = [], si = []; let v = 0;
     const quad = (a, b, c, d, u0, u1, vh) => { sp.push(...a, ...b, ...c, ...d); su.push(u0, 0, u1, 0, u1, vh, u0, vh); si.push(v, v + 1, v + 2, v, v + 2, v + 3); v += 4; };
@@ -941,9 +947,9 @@ function buildRampMeshes(list, baseFn) {
       if (sx < 0) quad(b, a, d, c, (k + 1) / NZ * 4, k / NZ * 4, 1); else quad(a, b, c, d, k / NZ * 4, (k + 1) / NZ * 4, 1);
     }
     { const [xl, zl] = toWorld(-hw, r.len / 2), [xr, zr] = toWorld(hw, r.len / 2); const bl = baseY(xl, zl) - 0.2, br = baseY(xr, zr) - 0.2;
-      quad([xr, br, zr], [xl, bl, zl], [xl, bl + 0.2 + r.h + 0.03, zl], [xr, br + 0.2 + r.h + 0.03, zr], 0, 3, 1); }
+      if (top > 0) quad([xr, br, zr], [xl, bl, zl], [xl, bl + 0.2 + top + 0.03, zl], [xr, br + 0.2 + top + 0.03, zr], 0, 3, 1); }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2)); sg.setIndex(si); sg.computeVertexNormals();
-    const sides = new THREE.Mesh(sg, sideMat); sides.castShadow = true; sides.receiveShadow = true; scene.add(sides);
+    const sides = new THREE.Mesh(sg, wayMat && r.way ? wayMat : sideMat); sides.castShadow = true; sides.receiveShadow = true; scene.add(sides);
   });
 }
 
@@ -1115,7 +1121,7 @@ function buildWorld() {
   buildMountains(); // shared backdrop
   scene.add(raceGroup);
   buildTrackWorld();
-  captureInto(arenaGroup, buildArena);
+  scene.add(arenaGroup); useArena(SETTINGS.arena);
   applyWorldVisibility();
 }
-function applyWorldVisibility() { raceGroup.visible = MODE === 'race'; for (const id in TRACKS) TRACKS[id].group.visible = TRACKS[id] === TRACK; arenaGroup.visible = MODE === 'arena'; }
+function applyWorldVisibility() { raceGroup.visible = MODE === 'race'; for (const id in TRACKS) TRACKS[id].group.visible = TRACKS[id] === TRACK; arenaGroup.visible = MODE === 'arena'; for (const id in ARENAS) ARENAS[id].group.visible = ARENAS[id] === ARENA; }

@@ -44,7 +44,8 @@ function spawnBonus(x, y, z, def, trackIdx, lat) {
 function initPickups() { if (MODE === 'arena') initArenaPickups(); else initTrackPickups(); }
 function initArenaPickups() {
   clearPickups();
-  ARENA_RAMPS.forEach(r => {
+  if (ARENA.deck) return initIronPickups();
+  ARENA.ramps.forEach(r => {
     const d = r.len * 0.5 + 9;
     spawnChip(r.x + r.sin * d, r.h + 2.6, r.z + r.cos * d, PTS.mega, 0, 0, false, true, r);
   });
@@ -59,6 +60,17 @@ function initArenaPickups() {
     spawnBonus(x, arenaFloorH(x, z) + 1.4, z, BONUS_DEFS[[1, 0, 3, 2, 1, 3][i]], 0, 0);
   }
   spawnBonus(ARENA.cx, 1.4, ARENA.cz, BONUS_DEFS[1], 0, 0); // repair on the ice: risky to grab
+}
+function initIronPickups() {
+  const A = ARENA, D = A.deck, polar = (deg, r) => [Math.cos(deg * Math.PI / 180) * r, Math.sin(deg * Math.PI / 180) * r];
+  const chip = ([x, z], y, pts) => spawnChip(A.cx + x, y, A.cz + z, pts || PTS.chip, 0, 0, false, true), bonus = ([x, z], y, k) => spawnBonus(A.cx + x, y + 1.4, A.cz + z, BONUS_DEFS[k], 0, 0);
+  for (const r of A.ramps) if (r.mega) { const d = r.len * 0.5 + r.mega[0]; spawnChip(r.x + r.sin * d, r.mega[1], r.z + r.cos * d, PTS.mega, 0, 0, false, true, r); }
+  chip([0, 0], D.h - 0.2, PTS.mega); // in the hatch: drop through it
+  for (let k = 0; k < 8; k++) chip(polar(22.5 + k * 45, 47), 1.15);
+  for (const p of [[-9.6, 0], [9.6, 0], [0, 9.6], [0, -9.6]]) chip(p, 1.15); // under the deck
+  for (const p of [[0, 11.5], [0, -11.5], [11.5, -2], [-11.5, 2]]) chip(p, D.h + 1.15);
+  bonus([-12, 12], D.h, 0); bonus([12, -12], D.h, 3); // the best ones are upstairs
+  [[67.5, 1], [157.5, 2], [247.5, 1], [337.5, 2]].forEach(([a, k]) => bonus(polar(a, 34), 0, k));
 }
 function initTrackPickups() {
   clearPickups();
@@ -89,7 +101,7 @@ function updatePickups(dt) {
     c.bob += dt * 3.5;
     if (c.vy || c.vx || c.vz) {
       c.vy -= GRAVITY * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
-      const g = groundAt(c.x, c.z, c.trackIdx, _gC); c.trackIdx = g.idx; c.lat = g.lateral;
+      const g = groundAt(c.x, c.z, c.trackIdx, _gC, c.y); c.trackIdx = g.idx; c.lat = g.lateral;
       if (c.y < g.h + 1.1) { c.y = g.h + 1.1; c.vy = 0; c.vx *= 0.5; c.vz *= 0.5; if (Math.abs(c.vx) < 0.2) { c.vx = 0; c.vz = 0; } }
     }
     c.mesh.position.set(c.x, c.y + Math.sin(c.bob) * 0.22, c.z); c.mesh.rotation.y += dt * 2.8;
@@ -269,8 +281,18 @@ const mmCanvas = $('minimap-canvas'), mmCtx = mmCanvas.getContext('2d');
 let mmBounds, mmScale, mmOX, mmOZ;
 const mmX = (x) => mmOX + (x - mmBounds.minX) * mmScale, mmY = (z) => mmOZ + (z - mmBounds.minZ) * mmScale;
 const mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = 300;
+function ironMinimap(c) {
+  const A = ARENA, D = A.deck, R = A.outR; mmBounds = { minX: A.cx - R, maxX: A.cx + R, minZ: A.cz - R, maxZ: A.cz + R }; mmScale = 262 / (2 * R); mmOX = mmOZ = 19;
+  const cx = mmX(A.cx), cy = mmY(A.cz), oct = (ap) => { const q = ap / Math.cos(Math.PI / 8) * mmScale; c.beginPath(); for (let k = 0; k < 8; k++) { const a = (k + 0.5) * Math.PI / 4; c.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } c.closePath(); };
+  oct(A.wallR); c.fillStyle = 'rgba(70,78,92,0.92)'; c.fill(); c.strokeStyle = '#c3cedd'; c.lineWidth = 5; c.stroke();
+  const ramp = (r) => { c.save(); c.translate(mmX(r.x), mmY(r.z)); c.rotate(-r.yaw); c.fillStyle = r.way ? '#ff6b2c' : '#facc15'; c.fillRect(-r.wid * mmScale / 2, -r.len * mmScale / 2, r.wid * mmScale, r.len * mmScale); c.restore(); };
+  A.ramps.forEach(r => { if (!r.y) ramp(r); });
+  const h = D.half * mmScale, o = D.hole * mmScale; c.fillStyle = 'rgba(159,176,198,0.95)'; c.beginPath(); c.rect(cx - h, cy - h, h * 2, h * 2); c.rect(cx - o, cy - o, o * 2, o * 2); c.fill('evenodd');
+  A.ramps.forEach(r => { if (r.y) ramp(r); });
+}
 function buildMinimapBase() {
   const c = mmBase.getContext('2d'); c.clearRect(0, 0, 300, 300);
+  if (MODE === 'arena' && ARENA.deck) return ironMinimap(c);
   if (MODE === 'arena') {
     const R = ARENA.wallR + 1;
     mmBounds = { minX: ARENA.cx - R, maxX: ARENA.cx + R, minZ: ARENA.cz - R, maxZ: ARENA.cz + R };
@@ -280,8 +302,8 @@ function buildMinimapBase() {
     c.fillStyle = 'rgba(226,240,255,0.85)'; c.beginPath(); c.arc(cx, cy, ARENA.wallR * mmScale, 0, 6.28); c.fill();
     c.strokeStyle = 'rgba(220,38,38,0.7)'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, ARENA.flatR * mmScale, 0, 6.28); c.stroke();
     c.fillStyle = 'rgba(56,189,248,0.75)'; c.beginPath(); c.arc(cx, cy, ARENA.iceR * mmScale, 0, 6.28); c.fill();
-    ARENA_DRIFTS.forEach(d => { c.fillStyle = 'rgba(255,255,255,0.95)'; c.beginPath(); c.arc(mmX(d.x), mmY(d.z), d.rad * mmScale * 0.9, 0, 6.28); c.fill(); c.strokeStyle = 'rgba(148,163,184,0.7)'; c.lineWidth = 1; c.stroke(); });
-    ARENA_RAMPS.forEach(r => { c.save(); c.translate(mmX(r.x), mmY(r.z)); c.rotate(-r.yaw); c.fillStyle = '#facc15'; c.fillRect(-r.wid * mmScale / 2, -r.len * mmScale / 2, r.wid * mmScale, r.len * mmScale); c.restore(); });
+    ARENA.drifts.forEach(d => { c.fillStyle = 'rgba(255,255,255,0.95)'; c.beginPath(); c.arc(mmX(d.x), mmY(d.z), d.rad * mmScale * 0.9, 0, 6.28); c.fill(); c.strokeStyle = 'rgba(148,163,184,0.7)'; c.lineWidth = 1; c.stroke(); });
+    ARENA.ramps.forEach(r => { c.save(); c.translate(mmX(r.x), mmY(r.z)); c.rotate(-r.yaw); c.fillStyle = '#facc15'; c.fillRect(-r.wid * mmScale / 2, -r.len * mmScale / 2, r.wid * mmScale, r.len * mmScale); c.restore(); });
     return;
   }
   mmBounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
@@ -311,13 +333,13 @@ function buildMinimapBase() {
 }
 function drawMinimap() {
   mmCtx.clearRect(0, 0, 300, 300); mmCtx.drawImage(mmBase, 0, 0);
-  if (MODE === 'arena' && STATE.stormR < ARENA.wallR) { mmCtx.strokeStyle = '#ef4444'; mmCtx.lineWidth = 3; mmCtx.setLineDash([6, 4]); mmCtx.beginPath(); mmCtx.arc(mmX(ARENA.cx), mmY(ARENA.cz), STATE.stormR * mmScale, 0, 6.28); mmCtx.stroke(); mmCtx.setLineDash([]); }
+  if (MODE === 'arena' && stormOn()) { mmCtx.strokeStyle = '#ef4444'; mmCtx.lineWidth = 3; mmCtx.setLineDash([6, 4]); mmCtx.beginPath(); mmCtx.arc(mmX(ARENA.cx), mmY(ARENA.cz), STATE.stormR * mmScale, 0, 6.28); mmCtx.stroke(); mmCtx.setLineDash([]); }
   for (const c of chips) { if (!c.active || MODE !== 'arena') continue; mmCtx.fillStyle = c.isMega ? '#ff8a3d' : '#facc15'; mmCtx.beginPath(); mmCtx.arc(mmX(c.x), mmY(c.z), 2.5, 0, 6.28); mmCtx.fill(); }
   for (const b of bonuses) { if (!b.active) continue; mmCtx.fillStyle = '#' + b.def.color.toString(16).padStart(6, '0'); mmCtx.beginPath(); mmCtx.arc(mmX(b.x), mmY(b.z), 4, 0, 6.28); mmCtx.fill(); }
   for (let i = 1; i < allRacers.length; i++) {
     const r = allRacers[i]; if (r.gone) continue; const x = mmX(r.pos.x), y = mmY(r.pos.z);
     if (!r.alive) { mmCtx.strokeStyle = '#ef4444'; mmCtx.lineWidth = 3; mmCtx.beginPath(); mmCtx.moveTo(x - 5, y - 5); mmCtx.lineTo(x + 5, y + 5); mmCtx.moveTo(x + 5, y - 5); mmCtx.lineTo(x - 5, y + 5); mmCtx.stroke(); }
-    else { mmCtx.beginPath(); mmCtx.arc(x, y, 6, 0, 6.28); mmCtx.fillStyle = r.profile.hex; mmCtx.fill(); mmCtx.strokeStyle = '#0b1220'; mmCtx.lineWidth = 2; mmCtx.stroke(); }
+    else { mmCtx.beginPath(); mmCtx.arc(x, y, 6, 0, 6.28); mmCtx.fillStyle = r.profile.hex; mmCtx.fill(); mmCtx.strokeStyle = MODE === 'arena' && onUpperFloor(r.pos.y) ? '#ffffff' : '#0b1220'; mmCtx.lineWidth = 2; mmCtx.stroke(); } // white ring: on the second floor
   }
   if (player.alive) {
     mmCtx.save(); mmCtx.translate(mmX(player.pos.x), mmY(player.pos.z)); mmCtx.rotate(Math.PI - player.yaw);
@@ -363,7 +385,7 @@ function updateHUD() {
   if (STATE.frame % 6 === 0) {
     setText(el['hud-time'], 'time', fmtTime(STATE.elapsed) === '—' ? '0:00.0' : fmtTime(STATE.elapsed));
     if (arena) {
-      const t0 = arenaDuration() * 0.25, shrinking = STATE.stormR < ARENA.wallR + 2.9;
+      const t0 = arenaDuration() * 0.25, shrinking = stormOn();
       setText(el['hud-laptime'], 'lt', shrinking ? `${Math.round(STATE.stormR * 2)} м` : `через ${Math.max(0, Math.ceil(t0 - STATE.elapsed))}с`);
       setText(el['hud-best'], 'best', String(player.kos));
     } else {
@@ -445,10 +467,12 @@ function buildMenu() {
   document.querySelectorAll('.mode[data-mode]').forEach(b => b.addEventListener('click', () => { if (careerTab()) closeCareer(b.dataset.mode); else if (b.dataset.mode !== SETTINGS.mode) pickMode(b.dataset.mode); }));
   $('btn-tab-career').addEventListener('click', () => { if (!careerTab()) openCareer(); });
   $('track-seg').innerHTML = Object.entries(TRACK_DEFS).map(([id, t]) => `<button data-v="${id}">${t.name}</button>`).join('');
+  $('arena-seg').innerHTML = Object.values(ARENAS).reverse().map(a => `<button data-v="${a.id}">${a.name}</button>`).join('');
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.opt;
     seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       let v = b.dataset.v; if (key === 'laps' || key === 'camera' || key === 'cars') v = +v; if (key === 'autoGas') { setAutoGas(v === 'true'); return; } if (key === 'sound') { if (SETTINGS.sound !== (v === 'true')) toggleSound(); return; }
+      if (key === 'arena') { if (v !== SETTINGS.arena) setArena(v); return; }
       if (key === 'track') { if (v !== SETTINGS.track) setTrack(v); return; }
       SETTINGS[key] = v; saveSettings(); syncMenu();
       if (key === 'tod') applyTimeOfDay(v);
@@ -474,6 +498,7 @@ function syncMenu() {
   $('setup-summary').textContent = `${label('difficulty')}, ${length}, ${label('tod')}`;
   document.querySelectorAll('.mode[data-mode]').forEach(b => b.classList.toggle('on', !careerTab() && b.dataset.mode === SETTINGS.mode));
   $('track-row').hidden = careerTab() || MODE === 'arena'; $('cars-row').hidden = $('track-row').hidden || !TRACK_DEFS[SETTINGS.track].grid;
+  $('arena-row').hidden = careerTab() || MODE !== 'arena';
   $('menu').classList.toggle('no-laps', isKnockout());
   $('laps-label').textContent = MODE === 'arena' ? 'Раунд, хв' : 'Кола';
   $('btn-start-game').textContent = MODE === 'arena' ? 'На арену' : 'Старт';
@@ -486,6 +511,10 @@ function setTrack(id) {
     useTrack(id); useRacingLine(); buildTrackWorld(); setNightProps(currentTod.night); setMode(SETTINGS.mode);
   }, 30);
 }
+function setArena(id) {
+  SETTINGS.arena = id; saveSettings(); syncMenu();
+  setTimeout(() => { if (STATE.phase === 'menu' && SETTINGS.arena === id && MODE === 'arena') setMode('arena'); }, 30);
+}
 // a mode chosen in the menu; knockout remembers its own track, the oval to begin with
 function pickMode(m) {
   const was = SETTINGS.track;
@@ -496,13 +525,14 @@ function pickMode(m) {
 function setMode(m) {
   SETTINGS.mode = m === 'arena' || m === 'knockout' ? m : 'race'; MODE = m === 'arena' ? 'arena' : 'race'; saveSettings();
   if (STATE.phase === 'menu' && !careerTab()) setField(quickField());
+  if (MODE === 'arena') useArena(SETTINGS.arena);
   applyWorldVisibility(); clearPickups(); buildMinimapBase();
-  const lbl = (id) => el[id].previousElementSibling;
+  const lbl = (id) => el[id].previousElementSibling; el['storm-warn'].textContent = ARENA.zone.warn;
   lbl('hud-lap').textContent = MODE === 'arena' ? 'Час' : 'Коло';
-  el['hud-laptime'].previousSibling.textContent = MODE === 'arena' ? 'Буря ' : 'Коло ';
+  el['hud-laptime'].previousSibling.textContent = MODE === 'arena' ? ARENA.zone.label : 'Коло ';
   el['hud-best'].previousSibling.textContent = MODE === 'arena' ? 'KO ' : 'Краще ';
   el['storm-warn'].style.display = 'none';
-  STATE.stormR = ARENA.wallR + 3; setStormVisual(STATE.stormR, 0);
+  STATE.stormR = ARENA.outR; setStormVisual(STATE.stormR, 0);
   clearRaceVisuals();
   lineUp(); for (const r of allRacers) r.reset();
   camInit = false;
@@ -528,7 +558,7 @@ function clearRaceVisuals() {
 function startRace() {
   const swap = TRACK.id !== SETTINGS.track;
   if (swap) { useTrack(SETTINGS.track); useRacingLine(); buildTrackWorld(); setNightProps(currentTod.night); }
-  if (swap || (MODE === 'arena') !== (SETTINGS.mode === 'arena')) setMode(SETTINGS.mode);
+  if (swap || (MODE === 'arena') !== (SETTINGS.mode === 'arena') || MODE === 'arena' && ARENA.id !== SETTINGS.arena) setMode(SETTINGS.mode);
   if (currentTod !== TOD_PRESETS[SETTINGS.tod]) applyTimeOfDay(SETTINGS.tod);
   STATE.phase = 'countdown';
   setField(RUN ? eventField(RUN.e).map(rivalProfile) : quickField());
@@ -552,7 +582,7 @@ function launchRace() {
 function startCountdown() {
   ['grid-modal', 'pause-modal', 'spectate-bar'].forEach(id => $(id).style.display = 'none');
   $('hud').style.display = 'block'; showTouchControls(true); camInit = false; lastTime = performance.now();
-  STATE.stormR = ARENA.wallR + 3; setStormVisual(STATE.stormR, 0); STATE.stormWarned = false;
+  STATE.stormR = ARENA.outR; setStormVisual(STATE.stormR, 0); STATE.stormWarned = false;
   Object.assign(STATE, { phase: 'countdown', countdown: 3.4, elapsed: 0, shake: 0, leaderFinishedTimer: -1, finishCounter: 0, lapLeaderAwarded: {}, slowmo: 0, accumulator: 0, koLap: 2 });
   hudCache = {};
   $('countdown').style.display = 'flex'; lastBeep = 4;
@@ -707,7 +737,11 @@ function updateCamera(dt) {
       _camDes.set(fp.x - Math.sin(camYaw) * back, fp.y + p.height, fp.z - Math.cos(camYaw) * back);
       _camLook.set(fp.x + Math.sin(camYaw) * 6, fp.y + 1.0, fp.z + Math.cos(camYaw) * 6);
       // keep camera above ground
-      const g = groundAt(_camDes.x, _camDes.z, fc.trackIdx, _gW); if (_camDes.y < g.h + 1.5) _camDes.y = g.h + 1.5;
+      const g = groundAt(_camDes.x, _camDes.z, fc.trackIdx, _gW, fp.y); if (_camDes.y < g.h + 1.5) _camDes.y = g.h + 1.5;
+      if (MODE === 'arena' && ARENA.deck && !onUpperFloor(fp.y)) { // stay under the ceiling together with the car
+        const near = (x, z) => 1 - smoothstep(0, 9, Math.max(Math.abs(x - ARENA.cx), Math.abs(z - ARENA.cz)) - ARENA.deck.half);
+        _camDes.y = lerp(_camDes.y, Math.min(_camDes.y, fp.y + 2.4), Math.max(near(fp.x, fp.z), near(_camDes.x, _camDes.z)));
+      }
     }
     if (!camInit) { _camPos.copy(_camDes); _camTarget.copy(_camLook); camInit = true; }
     _camPos.lerp(_camDes, 1 - Math.exp(-(p.mode === 'iso' ? 6 : 8) * dt));
@@ -759,7 +793,7 @@ function updateArena(dt) {
       if (r.stormAcc >= 1.5) { r.applyDamage(['left', 'right', 'front', 'rear'][(Math.random() * 4) | 0], r.stormAcc, null, null, true); r.stormAcc = 0; }
     }
   }
-  if (!STATE.stormWarned && STATE.stormR < ARENA.wallR + 2.9) { STATE.stormWarned = true; showToast('Хуртовина! Тримайтеся центру', 'gold'); addKillfeed('Хуртовина звужує арену', 'bonus'); }
+  if (!STATE.stormWarned && stormOn()) { STATE.stormWarned = true; showToast(ARENA.zone.toast, 'gold'); addKillfeed(ARENA.zone.feed, 'bonus'); }
   if (STATE.elapsed >= arenaDuration()) endRace('Час раунду вийшов! Вижили: ' + allRacers.filter(r => r.alive).map(r => r.profile.name).join(', ') + '.');
 }
 function simStep(dt) {
@@ -802,10 +836,11 @@ function animateBody(now) {
     fxAdd.update(frameDt); fxAlpha.update(frameDt); updateShockwaves(frameDt);
     if (simActive) { updateHUD(); updatePopupsAndTags(frameDt); updateRecoverButton(frameDt); }
     snowMatFall.uniforms.time.value += frameDt;
-    snowMatFall.uniforms.amount.value = MODE === 'race' && TRACK.season ? 1 - smoothstep(0.15, 0.6, TRACK.season(_camTarget.x, _camTarget.z)) : 1; // it does not snow in spring
+    snowMatFall.uniforms.amount.value = MODE === 'race' && TRACK.season ? 1 - smoothstep(0.15, 0.6, TRACK.season(_camTarget.x, _camTarget.z)) : MODE === 'arena' && ARENA.deck ? 0.5 : 1; // it does not snow in spring
     if (MODE === 'arena' && stormMat) {
       stormMat.uniforms.time.value += frameDt; stormMat.uniforms.night.value = currentTod.night ? 1 : 0;
-      const shrinking = STATE.stormR < ARENA.wallR + 2.9 && (STATE.phase === 'racing' || STATE.phase === 'finished');
+      updateIronArena(frameDt, focusCar());
+      const shrinking = stormOn() && (STATE.phase === 'racing' || STATE.phase === 'finished');
       setStormVisual(STATE.stormR, shrinking ? 1 : 0);
     }
     animateCrowd(now / 1000); updateTower(); updateBeams();
@@ -859,7 +894,7 @@ async function boot() {
 window.__zr = {
   STATE, SETTINGS, INPUT, get racers() { return allRacers; }, get player() { return player; }, startRace, launchRace, startQuali, openGrid, endRace, showMenu, pickMode, get GRID() { return GRID; }, get QUALI() { return QUALI; }, qualiRun,
   simulate(seconds) { const n = Math.round(seconds / FIXED_DT); for (let i = 0; i < n; i++) { if (STATE.phase === 'countdown') { updateCountdown(FIXED_DT); } simStep(FIXED_DT); updatePickups(FIXED_DT); } },
-  get RL() { return RL; }, get TRACK() { return TRACK; }, get TRACK_LENGTH() { return TRACK_LENGTH; }, SURF, roadSurface, queryTrack, ARENA, setMode, setTrack, get mode() { return MODE; },
+  get RL() { return RL; }, get TRACK() { return TRACK; }, get TRACK_LENGTH() { return TRACK_LENGTH; }, SURF, roadSurface, queryTrack, get ARENA() { return ARENA; }, ARENAS, setArena, onUpperFloor, groundAt, setMode, setTrack, get mode() { return MODE; },
     frame(n) { let t = lastTime; window.__zrStop = false; for (let i = 0; i < (n || 1); i++) { t += 16.7; animateBody(t); } window.__zrStop = true; },
   get career() { return CAREER; }, set career(c) { CAREER = c; }, CUI, startEvent, renderCareer, refreshPlayerCar, newCareer, EVENTS, ROSTER, BotBrain, ArenaBrain, releaseSettings, buyUpgrade, UPGRADES, eventLock, standings, tunedClass, CAR_CLASSES,
   camera, scene, renderer
